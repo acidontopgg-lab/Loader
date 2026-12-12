@@ -1,0 +1,3715 @@
+--!strict
+-- ==============================================================================
+-- INTEGRATED ACID ONTOP ENGINE MATRIX (COMPACT MOBILE + CONFIG + CROSSHAIR)
+-- Search bar + Unload Loader + Custom Load Notification
+-- UPDATED: Script Detail Pages | Colours | Pin | Recently Deleted | Hidden flows
+-- ==============================================================================
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Stats = game:GetService("Stats")
+local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
+local TextService = game:GetService("TextService")
+local Lighting = game:GetService("Lighting")
+
+local player = Players.LocalPlayer
+while not player do
+    task.wait(0.1)
+    player = Players.LocalPlayer
+end
+local playerGui = player:WaitForChild("PlayerGui")
+
+local STORAGE_FILE: string = "AxiomV9_Settings.json"
+
+local SCRIPT_COLOR_ORDER = {"Original", "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Rainbow"}
+local SCRIPT_COLOR_MAP = {
+    Original = Color3.fromRGB(45, 45, 45), -- original grey look
+    Red      = Color3.fromRGB(220, 55, 55),
+    Orange   = Color3.fromRGB(230, 140, 40),
+    Yellow   = Color3.fromRGB(230, 210, 50),
+    Green    = Color3.fromRGB(55, 200, 85),
+    Blue     = Color3.fromRGB(55, 145, 235),
+    Purple   = Color3.fromRGB(160, 80, 220),
+    Rainbow  = Color3.fromRGB(180, 180, 180), -- fallback, overridden by rainbow loop
+}
+
+local SystemConfig = {
+    SavedScripts = {} :: { [string]: { Code: string } },
+    ScriptBundles = {} :: { [string]: { Scripts: { string } } },
+    SelectedKillSounds = {} :: { [string]: boolean },
+    HiddenScripts = {} :: { [string]: { Code: string } },
+    RecentlyDeletedScripts = {} :: { [string]: { Code: string, DeletedAt: number } },
+    LuaAutoLoadScripts = {} :: { [string]: boolean },
+    ScriptColors = {} :: { [string]: string },
+    PinnedScripts = {} :: { [string]: boolean },
+    CustomName = "ACID ONTOP" :: string,
+    ShineEnabled = true :: boolean,
+    UISize = 50 :: number,
+    CrosshairText = "Femboy" :: string,
+    CrosshairEnabled = true :: boolean,
+    CrosshairGlowEnabled = true :: boolean,
+    CrosshairTextGlowEnabled = true :: boolean,
+    CrosshairTextEnabled = true :: boolean,
+    SavedUIPosition = {} :: { [string]: number },
+    CrosshairSpinSpeed = 200 :: number,
+    CrosshairPulseSpeed = 5 :: number,
+    CrosshairOutlineEnabled = false :: boolean,
+    CrosshairTextOutlineEnabled = false :: boolean,
+    CrosshairMode = "Default" :: string,
+    CrosshairColorMode = "Pure White" :: string,
+    HitSoundEnabled = false :: boolean,
+    KillSoundEnabled = false :: boolean,
+    KillSoundId = "103966419660274" :: string,
+    KillSoundVolume = 50 :: number,
+    SavedKillSounds = {} :: { [string]: string },
+    SkyChangerEnabled = false :: boolean,
+    SkyChangerCustomEnabled = false :: boolean,
+    SkyChangerPreset = "Galaxy" :: string,
+    LoadNotificationName = "Loaded Acid Loader" :: string,
+    NotificationsEnabled = true :: boolean,
+    NotificationSide = "Right" :: string,
+}
+
+local ActiveUIElements = {} :: { [string]: { Instance } }
+
+local function LoadConfigData()
+    pcall(function()
+        if type(readfile) == "function" then
+            local content = readfile(STORAGE_FILE)
+            if content and #content > 0 then
+                local decoded = HttpService:JSONDecode(content)
+                if decoded and type(decoded) == "table" then
+                    if type(decoded.ScriptBundles) == "table" then
+                        for bundleName, bundleData in pairs(decoded.ScriptBundles) do
+                            if type(bundleName) == "string" and type(bundleData) == "table" and type(bundleData.Scripts) == "table" then
+                                local refs, seen = {}, {}
+                                for _, scriptName in ipairs(bundleData.Scripts) do
+                                    if type(scriptName) == "string" and not seen[scriptName] then
+                                        seen[scriptName] = true
+                                        table.insert(refs, scriptName)
+                                    end
+                                end
+                                SystemConfig.ScriptBundles[bundleName] = { Scripts = refs }
+                            end
+                        end
+                    end
+                    if type(decoded.SelectedKillSounds) == "table" then
+                        for soundName, selected in pairs(decoded.SelectedKillSounds) do
+                            if type(soundName) == "string" and selected == true then
+                                SystemConfig.SelectedKillSounds[soundName] = true
+                            end
+                        end
+                    end
+                    if decoded.SavedScripts then
+                        for name, data in pairs(decoded.SavedScripts) do
+                            if type(data) == "table" and data.Code then
+                                SystemConfig.SavedScripts[name] = { Code = data.Code }
+                            end
+                        end
+                    end
+                    if type(decoded.HiddenScripts) == "table" then
+                        for name, data in pairs(decoded.HiddenScripts) do
+                            if type(name) == "string" and type(data) == "table" and type(data.Code) == "string" then
+                                SystemConfig.HiddenScripts[name] = { Code = data.Code }
+                            end
+                        end
+                    end
+                    if type(decoded.RecentlyDeletedScripts) == "table" then
+                        for name, data in pairs(decoded.RecentlyDeletedScripts) do
+                            if type(name) == "string" and type(data) == "table" and type(data.Code) == "string" then
+                                local deletedAt = tonumber(data.DeletedAt) or os.time()
+                                if os.time() - deletedAt < 24 * 60 * 60 then
+                                    SystemConfig.RecentlyDeletedScripts[name] = {
+                                        Code = data.Code,
+                                        DeletedAt = deletedAt,
+                                    }
+                                end
+                            end
+                        end
+                    end
+                    if decoded.LuaAutoLoadScripts then
+                        for name, enabled in pairs(decoded.LuaAutoLoadScripts) do
+                            if type(enabled) == "boolean" then
+                                SystemConfig.LuaAutoLoadScripts[name] = enabled
+                            end
+                        end
+                    end
+                    if type(decoded.ScriptColors) == "table" then
+                        for name, col in pairs(decoded.ScriptColors) do
+                            if type(name) == "string" and type(col) == "string" then
+                                SystemConfig.ScriptColors[name] = col
+                            end
+                        end
+                    end
+                    if type(decoded.PinnedScripts) == "table" then
+                        for name, pinned in pairs(decoded.PinnedScripts) do
+                            if type(name) == "string" and pinned == true then
+                                SystemConfig.PinnedScripts[name] = true
+                            end
+                        end
+                    end
+                    if type(decoded.CustomName) == "string" and #decoded.CustomName > 0 then
+                        SystemConfig.CustomName = decoded.CustomName
+                    end
+                    if type(decoded.ShineEnabled) == "boolean" then
+                        SystemConfig.ShineEnabled = decoded.ShineEnabled
+                    end
+                    if type(decoded.UISize) == "number" then
+                        SystemConfig.UISize = math.clamp(math.floor(decoded.UISize + 0.5), 10, 100)
+                    end
+                    if type(decoded.CrosshairText) == "string" then
+                        SystemConfig.CrosshairText = decoded.CrosshairText
+                    end
+                    if type(decoded.CrosshairEnabled) == "boolean" then
+                        SystemConfig.CrosshairEnabled = decoded.CrosshairEnabled
+                    end
+                    if type(decoded.CrosshairGlowEnabled) == "boolean" then
+                        SystemConfig.CrosshairGlowEnabled = decoded.CrosshairGlowEnabled
+                    end
+                    if type(decoded.CrosshairTextGlowEnabled) == "boolean" then
+                        SystemConfig.CrosshairTextGlowEnabled = decoded.CrosshairTextGlowEnabled
+                    end
+                    if type(decoded.CrosshairTextEnabled) == "boolean" then
+                        SystemConfig.CrosshairTextEnabled = decoded.CrosshairTextEnabled
+                    end
+                    if type(decoded.SavedUIPosition) == "table" and decoded.SavedUIPosition.XScale then
+                        SystemConfig.SavedUIPosition = decoded.SavedUIPosition
+                    end
+                    if type(decoded.CrosshairSpinSpeed) == "number" then
+                        SystemConfig.CrosshairSpinSpeed = math.clamp(decoded.CrosshairSpinSpeed, -2000, 2000)
+                    end
+                    if type(decoded.CrosshairPulseSpeed) == "number" then
+                        SystemConfig.CrosshairPulseSpeed = math.clamp(decoded.CrosshairPulseSpeed, 0, 50)
+                    end
+                    if type(decoded.CrosshairOutlineEnabled) == "boolean" then
+                        SystemConfig.CrosshairOutlineEnabled = decoded.CrosshairOutlineEnabled
+                    end
+                    if type(decoded.CrosshairTextOutlineEnabled) == "boolean" then
+                        SystemConfig.CrosshairTextOutlineEnabled = decoded.CrosshairTextOutlineEnabled
+                    end
+                    if decoded.CrosshairMode == "Default" or decoded.CrosshairMode == "Dynamic" or decoded.CrosshairMode == "Shard" then
+                        SystemConfig.CrosshairMode = decoded.CrosshairMode
+                    end
+                    if type(decoded.HitSoundEnabled) == "boolean" then
+                        SystemConfig.HitSoundEnabled = decoded.HitSoundEnabled
+                    end
+                    if type(decoded.KillSoundEnabled) == "boolean" then
+                        SystemConfig.KillSoundEnabled = decoded.KillSoundEnabled
+                    end
+                    if type(decoded.KillSoundId) == "string" then
+                        SystemConfig.KillSoundId = decoded.KillSoundId
+                    end
+                    if type(decoded.KillSoundVolume) == "number" then
+                        SystemConfig.KillSoundVolume = math.clamp(math.floor(decoded.KillSoundVolume / 10 + 0.5) * 10, 0, 100)
+                    end
+                    if type(decoded.SavedKillSounds) == "table" then
+                        SystemConfig.SavedKillSounds = decoded.SavedKillSounds
+                    end
+                    -- Restore the saved SkyChanger selection and ON/OFF state.
+                    if type(decoded.SkyChangerEnabled) == "boolean" then
+                        SystemConfig.SkyChangerEnabled = decoded.SkyChangerEnabled
+                    end
+                    if type(decoded.SkyChangerCustomEnabled) == "boolean" then
+                        SystemConfig.SkyChangerCustomEnabled = decoded.SkyChangerCustomEnabled
+                    end
+                    if type(decoded.SkyChangerPreset) == "string" and #decoded.SkyChangerPreset > 0 then
+                        SystemConfig.SkyChangerPreset = decoded.SkyChangerPreset
+                    end
+                    if decoded.CrosshairColorMode == "Pure White" or decoded.CrosshairColorMode == "Red and Black"
+                        or decoded.CrosshairColorMode == "White and Black" or decoded.CrosshairColorMode == "Rainbow" then
+                        SystemConfig.CrosshairColorMode = decoded.CrosshairColorMode
+                    end
+                    if type(decoded.LoadNotificationName) == "string" and #decoded.LoadNotificationName > 0 then
+                        SystemConfig.LoadNotificationName = decoded.LoadNotificationName
+                    end
+                    if type(decoded.NotificationsEnabled) == "boolean" then
+                        SystemConfig.NotificationsEnabled = decoded.NotificationsEnabled
+                    end
+                    if decoded.NotificationSide == "Left" or decoded.NotificationSide == "Right" then
+                        SystemConfig.NotificationSide = decoded.NotificationSide
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function SaveConfigData()
+    pcall(function()
+        if type(writefile) == "function" then
+            -- Save the selected sky and its ON/OFF state with the rest of the config.
+            writefile(STORAGE_FILE, HttpService:JSONEncode(SystemConfig))
+        end
+    end)
+end
+
+LoadConfigData()
+if SystemConfig.KillSoundVolume <= 0 then
+    SystemConfig.KillSoundEnabled = false
+end
+-- Migrate the old placeholder watermark to the EAZZX label.
+if not SystemConfig.CrosshairText or SystemConfig.CrosshairText == "" or SystemConfig.CrosshairText == "femboy" then
+    SystemConfig.CrosshairText = "eazzx.gg"
+end
+SaveConfigData()
+
+-- ================= YOKAI PRESET =================
+local YOKAI_PRESET = {
+    SpinSpeed  = 420,
+    PulseSpeed = 14,
+}
+
+local function GetEffectiveCrosshairParams()
+    return SystemConfig.CrosshairSpinSpeed, SystemConfig.CrosshairPulseSpeed
+end
+-- =================================================
+
+----------------------------------------------------------------
+-- Notifications removed. Existing callbacks safely call this no-op.
+local function Notify(_text: string, _duration: number?)
+    return
+end
+
+pcall(function()
+    local old = playerGui:FindFirstChild("AcidOntopUI")
+    if old then old:Destroy() end
+end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AcidOntopUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 2147483647
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+RunService.RenderStepped:Connect(function()
+    if gui.DisplayOrder ~= 2147483647 then
+        gui.DisplayOrder = 2147483647
+    end
+end)
+
+local RootFrame = Instance.new("Frame")
+RootFrame.Name = "MasterRoot"
+RootFrame.Size = UDim2.fromOffset(320, 30)
+RootFrame.AnchorPoint = Vector2.new(0.5, 0)
+local RootScale = Instance.new("UIScale")
+RootScale.Name = "MenuScale"
+RootScale.Scale = 0.85 * (math.clamp(SystemConfig.UISize, 10, 100) / 50)
+RootScale.Parent = RootFrame
+
+if type(SystemConfig.SavedUIPosition) == "table"
+    and type(SystemConfig.SavedUIPosition.XScale) == "number"
+    and type(SystemConfig.SavedUIPosition.XOffset) == "number"
+    and type(SystemConfig.SavedUIPosition.YScale) == "number"
+    and type(SystemConfig.SavedUIPosition.YOffset) == "number" then
+
+    RootFrame.Position = UDim2.new(
+        SystemConfig.SavedUIPosition.XScale,
+        SystemConfig.SavedUIPosition.XOffset,
+        SystemConfig.SavedUIPosition.YScale,
+        SystemConfig.SavedUIPosition.YOffset
+    )
+else
+    RootFrame.Position = UDim2.new(0.5, 0, 0.1, 0)
+end
+RootFrame.BackgroundTransparency = 1
+RootFrame.ZIndex = 1000
+RootFrame.Parent = gui
+
+local bar = Instance.new("TextButton")
+bar.Name = "StatsBar"
+bar.Size = UDim2.new(1, 0, 0, 30)
+bar.BackgroundColor3 = Color3.fromRGB(13, 17, 19)
+bar.BackgroundTransparency = 0.22
+bar.BorderSizePixel = 0
+bar.Text = ""
+bar.AutoButtonColor = false
+bar.Active = true
+bar.ZIndex = 1001
+bar.Parent = RootFrame
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 5)
+corner.Parent = bar
+
+-- ================= GREY TOP LINE WITH SHINE =================
+local accentHolder = Instance.new("Frame")
+accentHolder.Name = "AccentBarHolder"
+accentHolder.Size = UDim2.new(1, 0, 0, 3)
+accentHolder.BackgroundColor3 = Color3.fromRGB(145, 145, 145)
+accentHolder.BorderSizePixel = 0
+accentHolder.ClipsDescendants = true
+accentHolder.ZIndex = 1002
+accentHolder.Parent = bar
+
+local accentCorner = Instance.new("UICorner")
+accentCorner.CornerRadius = UDim.new(0, 2)
+accentCorner.Parent = accentHolder
+
+local shine = Instance.new("Frame")
+shine.Name = "Shine"
+shine.Size = UDim2.new(0, 40, 1, 0)
+shine.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+shine.BackgroundTransparency = 0.3
+shine.BorderSizePixel = 0
+shine.ZIndex = 1004
+shine.Parent = accentHolder
+
+local shineGradient = Instance.new("UIGradient")
+shineGradient.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1),
+    NumberSequenceKeypoint.new(0.5, 0.1),
+    NumberSequenceKeypoint.new(1, 1),
+})
+shineGradient.Parent = shine
+
+local shinePos = 0
+RunService.RenderStepped:Connect(function(dt)
+    if not SystemConfig.ShineEnabled then
+        shine.Visible = false
+        return
+    end
+    shine.Visible = true
+    shinePos = shinePos + dt * 0.6
+    if shinePos > 1.3 then shinePos = -0.3 end
+    shine.Position = UDim2.new(shinePos, 0, 0, 0)
+end)
+-- =================================================================
+
+local label = Instance.new("TextLabel")
+label.Size = UDim2.new(1, -10, 1, -3)
+label.Position = UDim2.fromOffset(5, 2)
+label.BackgroundTransparency = 1
+label.TextColor3 = Color3.fromRGB(235, 235, 235)
+label.TextSize = 14
+label.Font = Enum.Font.Code
+label.RichText = true
+label.Text = string.format('<font color="#d0d0d0">%s</font> | Loading...', SystemConfig.CustomName)
+label.ZIndex = 1005
+label.Parent = bar
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(1, 0, 0, 318)
+MainFrame.Position = UDim2.fromOffset(0, 34)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+MainFrame.BackgroundTransparency = 0.08
+MainFrame.Visible = false
+MainFrame.ZIndex = 1001
+MainFrame.Parent = RootFrame
+
+local FrameStroke = Instance.new("UIStroke")
+FrameStroke.Parent = MainFrame
+FrameStroke.Color = Color3.fromRGB(88, 88, 88)
+FrameStroke.Thickness = 1
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 9)
+MainCorner.Parent = MainFrame
+
+-- Nav Button
+local NavBtn = Instance.new("TextButton")
+NavBtn.Size = UDim2.new(0.9, 0, 0, 25)
+NavBtn.Position = UDim2.new(0.05, 0, 1, -30)
+NavBtn.BackgroundColor3 = Color3.fromRGB(42, 42, 42)
+NavBtn.TextColor3 = Color3.fromRGB(225, 225, 225)
+NavBtn.Text = "SETTINGS  →"
+NavBtn.Font = Enum.Font.GothamBold
+NavBtn.TextSize = 10
+NavBtn.ZIndex = 1003
+NavBtn.Parent = MainFrame
+
+local NavCorner = Instance.new("UICorner")
+NavCorner.CornerRadius = UDim.new(0, 4)
+NavCorner.Parent = NavBtn
+
+-- ================= PAGE 1 (SCRIPTS) =================
+local Page1Frame = Instance.new("Frame")
+Page1Frame.Size = UDim2.new(1, -18, 1, -58)
+Page1Frame.Position = UDim2.fromOffset(9, 9)
+Page1Frame.BackgroundTransparency = 1
+Page1Frame.Visible = true
+Page1Frame.ZIndex = 1002
+Page1Frame.Parent = MainFrame
+
+local MainLayout = Instance.new("UIListLayout")
+MainLayout.Parent = Page1Frame
+MainLayout.SortOrder = Enum.SortOrder.LayoutOrder
+MainLayout.Padding = UDim.new(0, 4)
+
+local SearchBox = Instance.new("TextBox")
+SearchBox.Size = UDim2.new(1, 0, 0, 26)
+SearchBox.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+SearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SearchBox.PlaceholderText = "Search scripts..."
+SearchBox.Text = ""
+SearchBox.Font = Enum.Font.Gotham
+SearchBox.TextSize = 11
+SearchBox.ClearTextOnFocus = false
+SearchBox.ZIndex = 1003
+SearchBox.LayoutOrder = 0
+local SearchRow = Instance.new("Frame")
+SearchRow.Name = "SearchRow"
+SearchRow.Size = UDim2.new(1, 0, 0, 26)
+SearchRow.BackgroundTransparency = 1
+SearchRow.LayoutOrder = 0
+SearchRow.ZIndex = 1003
+SearchRow.Parent = Page1Frame
+SearchBox.Size = UDim2.new(1, -32, 1, 0)
+SearchBox.Position = UDim2.fromOffset(0, 0)
+SearchBox.LayoutOrder = 0
+SearchBox.Parent = SearchRow
+Instance.new("UICorner", SearchBox).CornerRadius = UDim.new(0, 4)
+local CreateBundleBtn = Instance.new("TextButton")
+CreateBundleBtn.Name = "CreateBundleButton"
+CreateBundleBtn.Size = UDim2.fromOffset(26, 26)
+CreateBundleBtn.Position = UDim2.new(1, -26, 0, 0)
+CreateBundleBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+CreateBundleBtn.TextColor3 = Color3.fromRGB(240, 240, 240)
+CreateBundleBtn.Text = "+"
+CreateBundleBtn.Font = Enum.Font.GothamBold
+CreateBundleBtn.TextSize = 18
+CreateBundleBtn.Visible = false
+CreateBundleBtn.ZIndex = 1005
+CreateBundleBtn.Parent = SearchRow
+Instance.new("UICorner", CreateBundleBtn).CornerRadius = UDim.new(0, 4)
+
+local NameInput = Instance.new("TextBox")
+NameInput.Size = UDim2.new(1, 0, 0, 26)
+NameInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+NameInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+NameInput.PlaceholderText = "Enter Script Name..."
+NameInput.Text = ""
+NameInput.Font = Enum.Font.Gotham
+NameInput.TextSize = 11
+NameInput.ZIndex = 1003
+NameInput.LayoutOrder = 1
+NameInput.Parent = Page1Frame
+Instance.new("UICorner", NameInput).CornerRadius = UDim.new(0, 4)
+
+local CodeInput = Instance.new("TextBox")
+CodeInput.Size = UDim2.new(1, 0, 0, 48)
+CodeInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+CodeInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+CodeInput.PlaceholderText = "Paste script here..."
+CodeInput.Text = ""
+CodeInput.Font = Enum.Font.Code
+CodeInput.TextSize = 10
+CodeInput.ClearTextOnFocus = false
+CodeInput.MultiLine = true
+CodeInput.ZIndex = 1003
+CodeInput.LayoutOrder = 2
+CodeInput.Parent = Page1Frame
+Instance.new("UICorner", CodeInput).CornerRadius = UDim.new(0, 4)
+
+local SaveBtn = Instance.new("TextButton")
+SaveBtn.Size = UDim2.new(1, 0, 0, 26)
+SaveBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+SaveBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+SaveBtn.Text = "SAVE TO INVENTORY"
+SaveBtn.Font = Enum.Font.GothamBold
+SaveBtn.TextSize = 11
+SaveBtn.ZIndex = 1003
+SaveBtn.LayoutOrder = 3
+SaveBtn.Parent = Page1Frame
+Instance.new("UICorner", SaveBtn).CornerRadius = UDim.new(0, 4)
+
+local ScrollList = Instance.new("ScrollingFrame")
+ScrollList.Size = UDim2.new(1, 0, 1, -170)
+ScrollList.BackgroundColor3 = Color3.fromRGB(17, 22, 23)
+ScrollList.CanvasSize = UDim2.new(0, 0, 0, 0)
+ScrollList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ScrollList.Active = true
+ScrollList.ScrollingEnabled = true
+ScrollList.ScrollingDirection = Enum.ScrollingDirection.Y
+ScrollList.ScrollBarThickness = 5
+ScrollList.ZIndex = 1003
+ScrollList.LayoutOrder = 5
+ScrollList.Parent = Page1Frame
+Instance.new("UICorner", ScrollList).CornerRadius = UDim.new(0, 4)
+
+local GridListLayout = Instance.new("UIListLayout")
+GridListLayout.Parent = ScrollList
+GridListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+GridListLayout.Padding = UDim.new(0, 4)
+GridListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+-- View state
+local CurrentView = "scripts" -- "scripts" | "hidden" | "deleted" | "bundle"
+local CurrentBundleName = ""
+local ShowingHiddenScripts = false
+
+local ViewHeaderBtn = Instance.new("TextButton")
+ViewHeaderBtn.Size = UDim2.new(1, 0, 0, 26)
+ViewHeaderBtn.BackgroundColor3 = Color3.fromRGB(43, 43, 43)
+ViewHeaderBtn.TextColor3 = Color3.fromRGB(225, 225, 225)
+ViewHeaderBtn.Text = "← BACK TO SCRIPTS"
+ViewHeaderBtn.Font = Enum.Font.GothamBold
+ViewHeaderBtn.TextSize = 11
+ViewHeaderBtn.ZIndex = 1003
+ViewHeaderBtn.LayoutOrder = 4
+ViewHeaderBtn.Visible = false
+ViewHeaderBtn.Parent = Page1Frame
+Instance.new("UICorner", ViewHeaderBtn).CornerRadius = UDim.new(0, 4)
+
+-- ================= SCRIPT DETAIL PAGE =================
+local ScriptDetailFrame = Instance.new("Frame")
+ScriptDetailFrame.Name = "ScriptDetailPage"
+ScriptDetailFrame.Size = UDim2.new(1, -18, 1, -58)
+ScriptDetailFrame.Position = UDim2.fromOffset(9, 9)
+ScriptDetailFrame.BackgroundTransparency = 1
+ScriptDetailFrame.Visible = false
+ScriptDetailFrame.ZIndex = 1002
+ScriptDetailFrame.Parent = MainFrame
+
+local DetailLayout = Instance.new("UIListLayout")
+DetailLayout.Parent = ScriptDetailFrame
+DetailLayout.SortOrder = Enum.SortOrder.LayoutOrder
+DetailLayout.Padding = UDim.new(0, 5)
+
+local DetailTitle = Instance.new("TextLabel")
+DetailTitle.Size = UDim2.new(1, 0, 0, 22)
+DetailTitle.BackgroundTransparency = 1
+DetailTitle.Text = "SCRIPT DETAILS"
+DetailTitle.TextColor3 = Color3.fromRGB(220, 220, 220)
+DetailTitle.Font = Enum.Font.GothamBold
+DetailTitle.TextSize = 12
+DetailTitle.TextXAlignment = Enum.TextXAlignment.Left
+DetailTitle.ZIndex = 1003
+DetailTitle.LayoutOrder = 1
+DetailTitle.Parent = ScriptDetailFrame
+
+local DetailNameLabel = Instance.new("TextLabel")
+DetailNameLabel.Size = UDim2.new(1, 0, 0, 18)
+DetailNameLabel.BackgroundTransparency = 1
+DetailNameLabel.Text = "Name: —"
+DetailNameLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+DetailNameLabel.Font = Enum.Font.Gotham
+DetailNameLabel.TextSize = 11
+DetailNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+DetailNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+DetailNameLabel.ZIndex = 1003
+DetailNameLabel.LayoutOrder = 2
+DetailNameLabel.Parent = ScriptDetailFrame
+
+-- Scrollable script info / loadstring area
+local DetailCodeScroll = Instance.new("ScrollingFrame")
+DetailCodeScroll.Name = "DetailCodeScroll"
+DetailCodeScroll.Size = UDim2.new(1, 0, 0, 115)
+DetailCodeScroll.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+DetailCodeScroll.BackgroundTransparency = 0
+DetailCodeScroll.BorderSizePixel = 0
+DetailCodeScroll.ScrollBarThickness = 5
+DetailCodeScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+DetailCodeScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+DetailCodeScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+DetailCodeScroll.ZIndex = 1003
+DetailCodeScroll.LayoutOrder = 3
+DetailCodeScroll.Parent = ScriptDetailFrame
+Instance.new("UICorner", DetailCodeScroll).CornerRadius = UDim.new(0, 4)
+
+local DetailCodeBox = Instance.new("TextBox")
+DetailCodeBox.Name = "DetailCodeBox"
+DetailCodeBox.Size = UDim2.new(1, -8, 0, 0)
+DetailCodeBox.Position = UDim2.fromOffset(4, 4)
+DetailCodeBox.AutomaticSize = Enum.AutomaticSize.Y
+DetailCodeBox.BackgroundTransparency = 1
+DetailCodeBox.TextColor3 = Color3.fromRGB(230, 230, 230)
+DetailCodeBox.PlaceholderText = "Loadstring / script code..."
+DetailCodeBox.Text = ""
+DetailCodeBox.Font = Enum.Font.Code
+DetailCodeBox.TextSize = 10
+DetailCodeBox.ClearTextOnFocus = false
+DetailCodeBox.MultiLine = true
+DetailCodeBox.TextWrapped = true
+DetailCodeBox.TextXAlignment = Enum.TextXAlignment.Left
+DetailCodeBox.TextYAlignment = Enum.TextYAlignment.Top
+DetailCodeBox.ZIndex = 1004
+DetailCodeBox.Parent = DetailCodeScroll
+
+local DetailScroll = Instance.new("ScrollingFrame")
+DetailScroll.Size = UDim2.new(1, 0, 1, -165)
+DetailScroll.BackgroundTransparency = 1
+DetailScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+DetailScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+DetailScroll.ScrollBarThickness = 4
+DetailScroll.ZIndex = 1003
+DetailScroll.LayoutOrder = 4
+DetailScroll.Parent = ScriptDetailFrame
+
+local DetailBtnLayout = Instance.new("UIListLayout")
+DetailBtnLayout.Parent = DetailScroll
+DetailBtnLayout.SortOrder = Enum.SortOrder.LayoutOrder
+DetailBtnLayout.Padding = UDim.new(0, 4)
+
+local function makeDetailBtn(text: string, order: number, bg: Color3?): TextButton
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 28)
+    btn.BackgroundColor3 = bg or Color3.fromRGB(45, 45, 45)
+    btn.TextColor3 = Color3.fromRGB(230, 230, 230)
+    btn.Text = text
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    btn.ZIndex = 1004
+    btn.LayoutOrder = order
+    btn.Parent = DetailScroll
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+    return btn
+end
+
+local DetailExecuteBtn = makeDetailBtn("EXECUTE SCRIPT", 1, Color3.fromRGB(50, 70, 50))
+local DetailSaveCodeBtn = makeDetailBtn("SAVE CODE CHANGES", 7, Color3.fromRGB(55, 65, 55))
+local DetailPinBtn = makeDetailBtn("📌 PIN: OFF", 2)
+local DetailHideBtn = makeDetailBtn("HIDE SCRIPT", 3, Color3.fromRGB(55, 52, 38))
+local DetailDeleteBtn = makeDetailBtn("DELETE → RECENTLY DELETED", 4, Color3.fromRGB(70, 40, 40))
+local DetailRestoreBtn = makeDetailBtn("RESTORE TO SCRIPTS", 5, Color3.fromRGB(45, 60, 70))
+local DetailPermDeleteBtn = makeDetailBtn("DELETE PERMANENTLY", 6, Color3.fromRGB(90, 30, 30))
+local DetailBackBtn = makeDetailBtn("← BACK", 20, Color3.fromRGB(40, 40, 40))
+
+-- Current detail context
+local DetailContext = {
+    Name = "",
+    Code = "",
+    Source = "scripts", -- "scripts" | "hidden" | "deleted"
+}
+
+-- ================= PAGE 2 (SETTINGS) =================
+local Page2Frame = Instance.new("ScrollingFrame")
+Page2Frame.Size = UDim2.new(1, -18, 1, -58)
+Page2Frame.Position = UDim2.fromOffset(9, 9)
+Page2Frame.BackgroundTransparency = 1
+Page2Frame.Visible = false
+Page2Frame.ZIndex = 1002
+Page2Frame.ScrollBarThickness = 4
+Page2Frame.CanvasSize = UDim2.new(0, 0, 0, 0)
+Page2Frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Page2Frame.Active = true
+Page2Frame.ScrollingEnabled = true
+Page2Frame.ScrollingDirection = Enum.ScrollingDirection.Y
+Page2Frame.Parent = MainFrame
+
+local Page2Layout = Instance.new("UIListLayout")
+Page2Layout.Parent = Page2Frame
+Page2Layout.SortOrder = Enum.SortOrder.LayoutOrder
+Page2Layout.Padding = UDim.new(0, 6)
+
+
+-- Feature pages keep each tool in its own clean section.
+local function MakeFeaturePage(name: string): ScrollingFrame
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name
+    page.Size = UDim2.new(1, -18, 1, -58)
+    page.Position = UDim2.fromOffset(9, 9)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    page.ZIndex = 1002
+    page.ScrollBarThickness = 4
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Active = true
+    page.ScrollingEnabled = true
+    page.ScrollingDirection = Enum.ScrollingDirection.Y
+    page.Parent = MainFrame
+    local layout = Instance.new("UIListLayout")
+    layout.Name = "FeatureLayout"
+    layout.Parent = page
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 6)
+    return page
+end
+
+local UISettingsPage = MakeFeaturePage("UISettingsSection")
+local CrosshairPage = MakeFeaturePage("CrosshairSection")
+local SkyPage = MakeFeaturePage("SkyChangerSection")
+local QSoundPage = MakeFeaturePage("QSoundSection")
+local BundlesSettingsPage = MakeFeaturePage("BundlesSettingsSection")
+local FeaturePages = {UISettingsPage, CrosshairPage, SkyPage, QSoundPage, BundlesSettingsPage}
+local CurrentFeaturePage: ScrollingFrame? = nil
+local RebuildBundleSettingsPage: (() -> ())? = nil
+
+local function OpenFeaturePage(page: ScrollingFrame)
+    Page2Frame.Visible = false
+    for _, featurePage in ipairs(FeaturePages) do featurePage.Visible = false end
+    page.Visible = true
+    CurrentFeaturePage = page
+    NavBtn.Text = "←  SECTIONS"
+end
+
+local function MakeCategoryButton(text: string, order: number, callback: () -> ())
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 30)
+    btn.BackgroundColor3 = Color3.fromRGB(43, 43, 43)
+    btn.TextColor3 = Color3.fromRGB(230, 230, 230)
+    btn.Text = text .. "  →"
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    btn.ZIndex = 1003
+    btn.LayoutOrder = order
+    btn.Parent = Page2Frame
+    btn.AutoButtonColor = true
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+local SettingsTitle = Instance.new("TextLabel")
+SettingsTitle.Size = UDim2.new(1, 0, 0, 24)
+SettingsTitle.BackgroundTransparency = 1
+SettingsTitle.Text = "FEATURE SECTIONS"
+SettingsTitle.TextColor3 = Color3.fromRGB(220, 220, 220)
+SettingsTitle.Font = Enum.Font.GothamBold
+SettingsTitle.TextSize = 12
+SettingsTitle.TextXAlignment = Enum.TextXAlignment.Left
+SettingsTitle.ZIndex = 1003
+SettingsTitle.LayoutOrder = 1
+SettingsTitle.Parent = Page2Frame
+
+local HiddenScriptsSettingBtn = Instance.new("TextButton")
+HiddenScriptsSettingBtn.Name = "HiddenScriptsSetting"
+HiddenScriptsSettingBtn.Size = UDim2.new(1, 0, 0, 30)
+HiddenScriptsSettingBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+HiddenScriptsSettingBtn.TextColor3 = Color3.fromRGB(225, 225, 225)
+HiddenScriptsSettingBtn.Text = "HIDDEN SCRIPTS (0)  →"
+HiddenScriptsSettingBtn.Font = Enum.Font.GothamBold
+HiddenScriptsSettingBtn.TextSize = 12
+HiddenScriptsSettingBtn.ZIndex = 1003
+HiddenScriptsSettingBtn.LayoutOrder = 2
+HiddenScriptsSettingBtn.Parent = Page2Frame
+Instance.new("UICorner", HiddenScriptsSettingBtn).CornerRadius = UDim.new(0, 4)
+
+local RecentlyDeletedBtn = Instance.new("TextButton")
+RecentlyDeletedBtn.Name = "RecentlyDeletedBtn"
+RecentlyDeletedBtn.Size = UDim2.new(1, 0, 0, 30)
+RecentlyDeletedBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+RecentlyDeletedBtn.TextColor3 = Color3.fromRGB(225, 225, 225)
+RecentlyDeletedBtn.Text = "RECENTLY DELETED (0)  →"
+RecentlyDeletedBtn.Font = Enum.Font.GothamBold
+RecentlyDeletedBtn.TextSize = 12
+RecentlyDeletedBtn.ZIndex = 1003
+RecentlyDeletedBtn.LayoutOrder = 3
+RecentlyDeletedBtn.Parent = Page2Frame
+Instance.new("UICorner", RecentlyDeletedBtn).CornerRadius = UDim.new(0, 4)
+
+
+MakeCategoryButton("UI SETTINGS", 4, function() OpenFeaturePage(UISettingsPage) end)
+MakeCategoryButton("CROSSHAIR", 5, function() OpenFeaturePage(CrosshairPage) end)
+MakeCategoryButton("SKY CHANGER", 6, function() OpenFeaturePage(SkyPage) end)
+MakeCategoryButton("QSOUND", 7, function() OpenFeaturePage(QSoundPage) end)
+MakeCategoryButton("BUNDLES", 8, function()
+    OpenFeaturePage(BundlesSettingsPage)
+    if RebuildBundleSettingsPage then RebuildBundleSettingsPage() end
+end)
+
+local CustomNameInput = Instance.new("TextBox")
+CustomNameInput.Size = UDim2.new(1, 0, 0, 30)
+CustomNameInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+CustomNameInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+CustomNameInput.PlaceholderText = "Enter Custom UI Name..."
+CustomNameInput.Text = SystemConfig.CustomName
+CustomNameInput.Font = Enum.Font.Gotham
+CustomNameInput.TextSize = 12
+CustomNameInput.ZIndex = 1003
+CustomNameInput.LayoutOrder = 4
+CustomNameInput.Parent = UISettingsPage
+Instance.new("UICorner", CustomNameInput).CornerRadius = UDim.new(0, 4)
+
+local ShineToggleBtn = Instance.new("TextButton")
+ShineToggleBtn.Size = UDim2.new(1, 0, 0, 30)
+ShineToggleBtn.BackgroundColor3 = SystemConfig.ShineEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+ShineToggleBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+ShineToggleBtn.Text = "TOP BAR SHINE: " .. (SystemConfig.ShineEnabled and "ON" or "OFF")
+ShineToggleBtn.Font = Enum.Font.GothamBold
+ShineToggleBtn.TextSize = 14
+ShineToggleBtn.ZIndex = 1003
+ShineToggleBtn.LayoutOrder = 5
+ShineToggleBtn.Parent = UISettingsPage
+Instance.new("UICorner", ShineToggleBtn).CornerRadius = UDim.new(0, 4)
+
+-- UI SIZE: 10-100, with 50 preserving the original menu scale.
+local UISizeLabel = Instance.new("TextLabel")
+UISizeLabel.Size = UDim2.new(1, 0, 0, 20)
+UISizeLabel.BackgroundTransparency = 1
+UISizeLabel.Text = "UI SIZE (10-100)"
+UISizeLabel.TextColor3 = Color3.fromRGB(205, 205, 205)
+UISizeLabel.Font = Enum.Font.GothamBold
+UISizeLabel.TextSize = 11
+UISizeLabel.TextXAlignment = Enum.TextXAlignment.Left
+UISizeLabel.ZIndex = 1003
+UISizeLabel.LayoutOrder = 6
+UISizeLabel.Parent = UISettingsPage
+
+local UISizeInput = Instance.new("TextBox")
+UISizeInput.Name = "UISizeInput"
+UISizeInput.Size = UDim2.new(1, 0, 0, 30)
+UISizeInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+UISizeInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+UISizeInput.PlaceholderText = "Enter size from 10 to 100"
+UISizeInput.Text = tostring(math.clamp(SystemConfig.UISize, 10, 100))
+UISizeInput.ClearTextOnFocus = false
+UISizeInput.Font = Enum.Font.Gotham
+UISizeInput.TextSize = 12
+UISizeInput.ZIndex = 1003
+UISizeInput.LayoutOrder = 7
+UISizeInput.Parent = UISettingsPage
+Instance.new("UICorner", UISizeInput).CornerRadius = UDim.new(0, 4)
+
+local function ApplyUISize()
+    SystemConfig.UISize = math.clamp(math.floor(SystemConfig.UISize + 0.5), 10, 100)
+    RootScale.Scale = 0.85 * (SystemConfig.UISize / 50)
+    UISizeInput.Text = tostring(SystemConfig.UISize)
+    SaveConfigData()
+end
+
+UISizeInput.FocusLost:Connect(function()
+    local requestedSize = tonumber(UISizeInput.Text)
+    if requestedSize then
+        SystemConfig.UISize = math.clamp(math.floor(requestedSize + 0.5), 10, 100)
+    end
+    ApplyUISize()
+end)
+
+local SavePosBtn = Instance.new("TextButton")
+SavePosBtn.Size = UDim2.new(1, 0, 0, 30)
+SavePosBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+SavePosBtn.TextColor3 = Color3.fromRGB(225, 225, 225)
+SavePosBtn.Text = "SAVE UI POSITION"
+SavePosBtn.Font = Enum.Font.GothamBold
+SavePosBtn.TextSize = 12
+SavePosBtn.ZIndex = 1003
+SavePosBtn.LayoutOrder = 8
+SavePosBtn.Parent = UISettingsPage
+Instance.new("UICorner", SavePosBtn).CornerRadius = UDim.new(0, 4)
+
+-- Compact section labels used to separate the main controls.
+local function MakeSectionLabel(labelText: string, order: number, parentFrame: Instance?): TextLabel
+    local heading = Instance.new("TextLabel")
+    heading.Size = UDim2.new(1, 0, 0, 20)
+    heading.BackgroundTransparency = 1
+    heading.Text = labelText
+    heading.TextColor3 = Color3.fromRGB(190, 190, 190)
+    heading.Font = Enum.Font.GothamBold
+    heading.TextSize = 11
+    heading.TextXAlignment = Enum.TextXAlignment.Left
+    heading.ZIndex = 1003
+    heading.LayoutOrder = order
+    heading.Parent = parentFrame or Page2Frame
+    return heading
+end
+
+MakeSectionLabel("UI SETTINGS", 1, UISettingsPage)
+
+-- ================= SKY CHANGER =================
+-- Forward declaration shared with the script executor below.
+local SkyChangerApplySelected: (() -> boolean)? = nil
+
+-- Presets below are the skybox presets extracted from the supplied eazzx.lol file.
+local SKY_PRESETS = {GreenHaze={SkyboxUp="rbxassetid://160193458",SkyboxBk="rbxassetid://160193404",SkyboxFt="rbxassetid://160193461",SunAngularSize=0,SkyboxLf="rbxassetid://160193469",SkyboxRt="rbxassetid://160193463",SkyboxDn="rbxassetid://160193466"},Space2={StarCount=3000,SkyboxUp="rbxassetid://11844053742",MoonTextureId="rbxassetid://11844121592",SkyboxBk="rbxassetid://11844076072",SkyboxDn="rbxassetid://11844069700",SkyboxFt="rbxassetid://11844067209",SunAngularSize=11,SkyboxLf="rbxassetid://11844063543",SkyboxRt="rbxassetid://11844058446",MoonAngularSize=20},PinkMountains={StarCount=3000,SkyboxUp="rbxassetid://160188588",SkyboxFt="rbxassetid://160188609",SkyboxLf="rbxassetid://160188589",SkyboxDn="rbxassetid://160188614",SunAngularSize=21,SkyboxBk="rbxassetid://160188495",SkyboxRt="rbxassetid://160188597",MoonAngularSize=0},Valentines={StarCount=3000,SkyboxUp="rbxassetid://11427771954",SkyboxFt="rbxassetid://11427769401",SkyboxLf="rbxassetid://11427769401",SkyboxDn="rbxassetid://11427770685",SunAngularSize=21,SkyboxBk="rbxassetid://11427769401",SkyboxRt="rbxassetid://11427769401",MoonAngularSize=0},PinkArt={StarCount=3000,SkyboxUp="rbxassetid://79190209626172",SkyboxFt="rbxassetid://104560113223878",SkyboxLf="rbxassetid://80395333901607",SkyboxDn="rbxassetid://78865378050055",SunAngularSize=21,SkyboxBk="rbxassetid://71607054149497",SkyboxRt="rbxassetid://87570388049514",MoonAngularSize=0},PurplePlanet={StarCount=3000,SkyboxUp="rbxassetid://16262366016",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://16262360469",SkyboxLf="rbxassetid://16262362003",SkyboxDn="rbxassetid://16262358026",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxBk="rbxassetid://16262356578",SkyboxRt="rbxassetid://16262363873",MoonAngularSize=0},Blizzard={StarCount=3000,SkyboxUp="rbxassetid://16653228333",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://16653221738",SkyboxFt="rbxassetid://16653224051",SkyboxDn="rbxassetid://16653222701",SunTextureId="rbxassetid://6196665106",SunAngularSize=21,SkyboxLf="rbxassetid://16653225849",SkyboxRt="rbxassetid://16653227200",MoonAngularSize=0},Winter={StarCount=3000,SkyboxUp="rbxassetid://155674931",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://155657655",SkyboxFt="rbxassetid://155657609",SkyboxLf="rbxassetid://155657671",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxDn="rbxassetid://155674246",SkyboxRt="rbxassetid://155657619",MoonAngularSize=11},FlamingSunset={StarCount=3000,SkyboxUp="rbxassetid://415688354",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://415688378",SkyboxFt="rbxassetid://415688242",SkyboxDn="rbxassetid://415688193",SunTextureId="rbxassetid://6196665106",SunAngularSize=0,SkyboxLf="rbxassetid://415688310",SkyboxRt="rbxassetid://415688274",MoonAngularSize=0},Mountains={StarCount=3000,SkyboxUp="rbxassetid://15359412677",SkyboxLf="rbxassetid://15359411633",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://15359411132",SkyboxBk="rbxassetid://15359410490",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://15359412131",SkyboxRt="rbxassetid://15359417656",MoonAngularSize=0},FPSBoost={StarCount=3000,SkyboxUp="rbxassetid://11457548274",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://11457548274",SkyboxLf="rbxassetid://11457548274",SkyboxDn="rbxassetid://11457548274",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxBk="rbxassetid://11457548274",SkyboxRt="rbxassetid://11457548274",MoonAngularSize=0},AestheticMountains={StarCount=3000,SkyboxUp="rbxassetid://15470207755",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://15470202648",SkyboxBk="rbxassetid://15470198023",SkyboxFt="rbxassetid://15470200128",SunTextureId="rbxassetid://6196665106",SunAngularSize=21,SkyboxDn="rbxassetid://15470151245",SkyboxRt="rbxassetid://15470204862",MoonAngularSize=11},BetterNight3={StarCount=500,SkyboxUp="rbxassetid://2670644331",MoonTextureId="rbxassetid://1075087760",SkyboxLf="rbxassetid://2670643070",SkyboxBk="rbxassetid://2670643994",SkyboxFt="rbxassetid://2670643214",SunTextureId="rbxassetid://6196665106",SunAngularSize=21,SkyboxDn="rbxassetid://2670643365",SkyboxRt="rbxassetid://2670644173",MoonAngularSize=1.5},Galaxy2={StarCount=500,SkyboxUp="rbxassetid://14164405298",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://14164398493",SkyboxBk="rbxassetid://14164368678",SkyboxFt="rbxassetid://14164389230",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://14164386126",SkyboxRt="rbxassetid://14164402782",MoonAngularSize=0},Aesthetic3={StarCount=500,SkyboxUp="rbxassetid://151165227",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://151165191",SkyboxBk="rbxassetid://151165214",SkyboxFt="rbxassetid://151165224",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://151165197",SkyboxRt="rbxassetid://151165206",MoonAngularSize=0},PurpleSpace={StarCount=3000,SkyboxUp="rbxassetid://15983964246",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://15983967420",SkyboxBk="rbxassetid://15983968922",SkyboxFt="rbxassetid://5260817288",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://15983966825",SkyboxRt="rbxassetid://15983966246",MoonAngularSize=0},Pink={StarCount=3000,SkyboxUp="rbxassetid://271077958",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://271042310",SkyboxBk="rbxassetid://271042516",SkyboxFt="rbxassetid://271042556",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://271077243",SkyboxRt="rbxassetid://271042467",MoonAngularSize=0},PurpleNight={StarCount=3000,SkyboxUp="rbxassetid://5084576400",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://5260817288",SkyboxBk="rbxassetid://5260808177",SkyboxDn="rbxassetid://5260653793",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://5260800833",SkyboxRt="rbxassetid://5260800833",MoonAngularSize=0},Flame={StarCount=3000,SkyboxUp="rbxassetid://6286790025",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://6286785801",SkyboxBk="rbxassetid://6286780109",SkyboxFt="rbxassetid://6286784186",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxDn="rbxassetid://6286782353",SkyboxRt="rbxassetid://6286788245",MoonAngularSize=0},Galaxy3={StarCount=3000,SkyboxUp="rbxassetid://14543371676",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://14543257810",SkyboxBk="rbxassetid://14543264135",SkyboxDn="rbxassetid://14543358958",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://14543275895",SkyboxRt="rbxassetid://14543280890",MoonAngularSize=0},Storm={SkyboxUp="rbxassetid://1618913654",MoonTextureId="rbxassetid://1075087760",SkyboxFt="rbxassetid://1618913244",SkyboxBk="rbxassetid://1618912481",SkyboxDn="rbxassetid://1618913943",SunTextureId="rbxassetid://1084351190",SunAngularSize=0,SkyboxLf="rbxassetid://1618912849",SkyboxRt="rbxassetid://1618911568",MoonAngularSize=0},Milkyway={StarCount=3000,SkyboxUp="rbxassetid://137817405681365",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://104400530594543",SkyboxBk="rbxassetid://129876530632297",SkyboxDn="rbxassetid://108406529909981",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://73372229972523",SkyboxRt="rbxassetid://87408857415924",MoonAngularSize=0},PurpleClouds={StarCount=3000,SkyboxUp="rbxassetid://570557727",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://570557775",SkyboxLf="rbxassetid://570557620",SkyboxBk="rbxassetid://570557514",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://570557559",SkyboxRt="rbxassetid://570557672",MoonAngularSize=0},BlueClouds={StarCount=3000,SkyboxUp="rbxassetid://591059642",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://591057861",SkyboxBk="rbxassetid://591058823",SkyboxFt="rbxassetid://591058104",SunTextureId="rbxassetid://6196665106",SunAngularSize=0,SkyboxDn="rbxassetid://591059876",SkyboxRt="rbxassetid://591057625",MoonAngularSize=0},BetterNight={StarCount=3000,SkyboxUp="rbxassetid://15470303050",SkyboxFt="rbxassetid://15470294431",SkyboxBk="rbxassetid://15470289121",SkyboxDn="rbxassetid://15470291746",SkyboxLf="rbxassetid://15470297162",SkyboxRt="rbxassetid://15470299887"},Cloudy={StarCount=3000,SkyboxUp="rbxassetid://4495867486",SkyboxFt="rbxassetid://4495865458",SkyboxBk="rbxassetid://4495864450",SkyboxDn="rbxassetid://4495864887",SkyboxLf="rbxassetid://4495866035",SkyboxRt="rbxassetid://4495866584"},NetherWorld={StarCount=3000,SkyboxUp="rbxassetid://14365019327",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://14365018399",SkyboxLf="rbxassetid://14365018705",SkyboxDn="rbxassetid://14365023350",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxBk="rbxassetid://14365019002",SkyboxRt="rbxassetid://14365018143",MoonAngularSize=0},NewYork={StarCount=3000,SkyboxUp="rbxassetid://11333967970",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://11333973069",SkyboxFt="rbxassetid://11333964303",SkyboxDn="rbxassetid://11333969768",SunTextureId="rbxassetid://6196665106",SunAngularSize=0,SkyboxLf="rbxassetid://11333971332",SkyboxRt="rbxassetid://11333982864",MoonAngularSize=0},Purple2={StarCount=3000,SkyboxUp="rbxassetid://8107849791",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://8107841671",SkyboxFt="rbxassetid://8107841671",SkyboxDn="rbxassetid://6444884785",SunTextureId="rbxassetid://6196665106",SunAngularSize=11,SkyboxLf="rbxassetid://8107841671",SkyboxRt="rbxassetid://8107841671",MoonAngularSize=0},FunnyStorm={StarCount=3000,SkyboxUp="rbxassetid://6280942402",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://6280935347",SkyboxLf="rbxassetid://6280938749",SkyboxBk="rbxassetid://6280934001",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://6280936575",SkyboxRt="rbxassetid://6280940989",MoonAngularSize=0},Galaxy={StarCount=3000,SkyboxUp="rbxassetid://159454288",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://159454293",SkyboxLf="rbxassetid://159454293",SkyboxDn="rbxassetid://159454296",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxBk="rbxassetid://159454299",SkyboxRt="rbxassetid://159454293",MoonAngularSize=0},BlueSpace={StarCount=3000,SkyboxUp="rbxassetid://16876552681",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://16876548320",SkyboxBk="rbxassetid://16876541778",SkyboxFt="rbxassetid://16876546384",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxDn="rbxassetid://16876543880",SkyboxRt="rbxassetid://16876550345",MoonAngularSize=0},Purple3={StarCount=3000,SkyboxUp="rbxassetid://433274285",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://433274131",SkyboxLf="rbxassetid://433274370",SkyboxDn="rbxassetid://433274194",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxBk="rbxassetid://433274085",SkyboxRt="rbxassetid://433274429",MoonAngularSize=0},Nebula2={StarCount=3000,SkyboxUp="rbxassetid://16932810138",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://16932800523",SkyboxLf="rbxassetid://16932803722",SkyboxDn="rbxassetid://16932797813",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxBk="rbxassetid://16932794531",SkyboxRt="rbxassetid://16932806825",MoonAngularSize=0},Nebula={StarCount=3000,SkyboxUp="rbxassetid://5260824661",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://5260800833",SkyboxDn="rbxassetid://5260653793",SkyboxBk="rbxassetid://5260808177",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxFt="rbxassetid://5260817288",SkyboxRt="rbxassetid://5260811073",MoonAngularSize=0},LunarNight={StarCount=0,SkyboxUp="rbxassetid://187712111",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://187713366",SkyboxFt="rbxassetid://187712836",SkyboxLf="rbxassetid://187713755",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://187712428",SkyboxRt="rbxassetid://187714525",MoonAngularSize=0},Purple={StarCount=3000,SkyboxUp="rbxassetid://8539981085",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://8539982183",SkyboxFt="rbxassetid://8539981721",SkyboxLf="rbxassetid://8539981424",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://8539981943",SkyboxRt="rbxassetid://8539980766",MoonAngularSize=0},Hell={StarCount=3000,SkyboxUp="rbxassetid://11730857150",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://11730840088",SkyboxFt="rbxassetid://11730849615",SkyboxLf="rbxassetid://11730852920",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://11730842997",SkyboxRt="rbxassetid://11730855491",MoonAngularSize=11},Nebula6={StarCount=3000,SkyboxUp="rbxassetid://16694204069",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://16694197080",SkyboxDn="rbxassetid://16694190947",SkyboxBk="rbxassetid://16694187412",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://16694194795",SkyboxRt="rbxassetid://16694200892",MoonAngularSize=11},DarkishPink={StarCount=3000,SkyboxUp="rbxassetid://570555929",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://570555840",SkyboxDn="rbxassetid://570555964",SkyboxBk="rbxassetid://570555736",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://570555800",SkyboxRt="rbxassetid://570555882",MoonAngularSize=11},RedNight={StarCount=3000,SkyboxUp="rbxassetid://401664936",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://401664839",SkyboxFt="rbxassetid://401664960",SkyboxLf="rbxassetid://401664881",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://401664862",SkyboxRt="rbxassetid://401664901",MoonAngularSize=0},Space={StarCount=3000,SkyboxUp="rbxassetid://166510114",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://166510057",SkyboxBk="rbxassetid://166509999",SkyboxFt="rbxassetid://166510116",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://166510092",SkyboxRt="rbxassetid://166510131",MoonAngularSize=0},OverPlanet={StarCount=3000,SkyboxUp="rbxassetid://165052345",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://165052365",SkyboxDn="rbxassetid://165052286",SkyboxBk="rbxassetid://165052268",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://165052328",SkyboxRt="rbxassetid://165052306",MoonAngularSize=11},Orange={StarCount=3000,SkyboxUp="rbxassetid://150939082",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://150939038",SkyboxBk="rbxassetid://150939022",SkyboxFt="rbxassetid://150939047",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://150939056",SkyboxRt="rbxassetid://150939063",MoonAngularSize=0},Pastel={StarCount=3000,SkyboxUp="rbxassetid://2128462236",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://2128462480",SkyboxBk="rbxassetid://2128458653",SkyboxFt="rbxassetid://2128458653",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://2128462027",SkyboxRt="rbxassetid://2128462027",MoonAngularSize=0},Beach={StarCount=0,SkyboxUp="rbxassetid://173380790",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://173380627",SkyboxBk="rbxassetid://173380597",SkyboxFt="rbxassetid://173380642",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxLf="rbxassetid://173380671",SkyboxRt="rbxassetid://173380774",MoonAngularSize=11},FakeClouds={StarCount=3000,SkyboxUp="rbxassetid://8496897504",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://8496896250",SkyboxBk="rbxassetid://8496892810",SkyboxFt="rbxassetid://8496892810",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://8496892810",SkyboxRt="rbxassetid://8496892810",MoonAngularSize=0},Aesthetic2={StarCount=3000,SkyboxUp="rbxassetid://600835177",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://600830446",SkyboxFt="rbxassetid://600832720",SkyboxLf="rbxassetid://600886090",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://600831635",SkyboxRt="rbxassetid://600833862",MoonAngularSize=0},Nebula4={StarCount=3000,SkyboxUp="rbxassetid://17103639457",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://17103622190",SkyboxBk="rbxassetid://17103618635",SkyboxFt="rbxassetid://17103624898",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://17103628153",SkyboxRt="rbxassetid://17103636666",MoonAngularSize=0},BluePlanet={StarCount=3000,SkyboxUp="rbxassetid://16889004122",SkyboxLf="rbxassetid://16888998994",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://16888991855",SkyboxBk="rbxassetid://16888989874",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://16888995219",SkyboxRt="rbxassetid://16889000916",MoonAngularSize=0},Nebula5={StarCount=3000,SkyboxUp="rbxassetid://17124369657",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://17124359797",SkyboxBk="rbxassetid://17124357467",SkyboxFt="rbxassetid://17124362093",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://17124365127",SkyboxRt="rbxassetid://17124367200",MoonAngularSize=0},LunarNight2={StarCount=3000,SkyboxUp="rbxassetid://14365026442",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://14365026242",SkyboxLf="rbxassetid://14365025904",SkyboxBk="rbxassetid://14365026085",SunTextureId="rbxassetid://8281961896",SunAngularSize=21,SkyboxFt="rbxassetid://14365025735",SkyboxRt="rbxassetid://14365025444",MoonAngularSize=0},Pinkie={StarCount=0,SkyboxUp="rbxassetid://11554996247",MoonTextureId="rbxassetid://6444320592",SkyboxDn="rbxassetid://11555013415",SkyboxBk="rbxassetid://11555017034",SkyboxFt="rbxassetid://11555010145",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://11555006545",SkyboxRt="rbxassetid://11555000712",MoonAngularSize=1.5},PurpleMountains={StarCount=3000,SkyboxUp="rbxassetid://17901365106",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://17901359687",SkyboxDn="rbxassetid://17901366771",SkyboxBk="rbxassetid://17901353811",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxFt="rbxassetid://17901356262",SkyboxRt="rbxassetid://17901362326",MoonAngularSize=0},DarkClouds={StarCount=0,SkyboxUp="rbxassetid://190477146",SkyboxDn="rbxassetid://190477222",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://190477185",SkyboxBk="rbxassetid://190477248",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxFt="rbxassetid://190477200",SkyboxRt="rbxassetid://190477166",MoonAngularSize=1.5},BetterNight2={StarCount=3000,SkyboxBk="rbxassetid://248431616",SkyboxUp="rbxassetid://248431605",SkyboxDn="rbxassetid://248431677",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://248431686",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxFt="rbxassetid://248431598",SkyboxRt="rbxassetid://248431611",MoonAngularSize=1.5},DarkMountains={StarCount=3000,SkyboxUp="rbxassetid://5098819127",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://5098814730",SkyboxFt="rbxassetid://5098815653",SkyboxDn="rbxassetid://5098815227",SunTextureId="rbxassetid://6196665106",SunAngularSize=0,SkyboxLf="rbxassetid://5098816155",SkyboxRt="rbxassetid://5098820352",MoonAngularSize=0},Nebula3={StarCount=3000,SkyboxUp="rbxassetid://17839226876",MoonTextureId="rbxassetid://6444320592",SkyboxBk="rbxassetid://17839210699",SkyboxFt="rbxassetid://17839218166",SkyboxLf="rbxassetid://17839220800",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxDn="rbxassetid://17839215896",SkyboxRt="rbxassetid://17839223605",MoonAngularSize=0},BetterSky={StarCount=3000,SkyboxUp="rbxassetid://591059642",MoonTextureId="rbxassetid://6444320592",SkyboxLf="rbxassetid://591057861",SkyboxBk="rbxassetid://591058823",SkyboxFt="rbxassetid://591058104",SunTextureId="rbxassetid://6196665106",SunAngularSize=0,SkyboxDn="rbxassetid://591059876",SkyboxRt="rbxassetid://591057625",MoonAngularSize=0},MagentaOrange={StarCount=3000,SkyboxUp="rbxassetid://566616187",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://566616141",SkyboxBk="rbxassetid://566616113",SkyboxDn="rbxassetid://566616232",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://566616044",SkyboxRt="rbxassetid://566616082",MoonAngularSize=0},Aesthetic={StarCount=3000,SkyboxUp="rbxassetid://1417494643",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://1417494253",SkyboxBk="rbxassetid://1417494030",SkyboxDn="rbxassetid://1417494146",SunTextureId="rbxassetid://8281961896",SunAngularSize=0,SkyboxLf="rbxassetid://1417494402",SkyboxRt="rbxassetid://1417494499",MoonAngularSize=0},Alien={StarCount=0,SkyboxUp="rbxassetid://159248176",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://159248187",SkyboxBk="rbxassetid://159248188",SkyboxDn="rbxassetid://159248183",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://159248173",SkyboxRt="rbxassetid://159248192",MoonAngularSize=0},Lunar={StarCount=3000,SkyboxUp="rbxassetid://179724054",MoonTextureId="rbxasset://sky/moon.jpg",SkyboxFt="rbxassetid://179724018",SkyboxBk="rbxassetid://179723991",SkyboxDn="rbxassetid://179724005",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://179724029",SkyboxRt="rbxassetid://179724037",MoonAngularSize=0},Retro={StarCount=3000,SkyboxUp="rbxassetid://16642401907",MoonTextureId="rbxasset://sky/moon.jpg",SkyboxFt="rbxassetid://16642398372",SkyboxBk="rbxassetid://16642396302",SkyboxDn="rbxassetid://16642397027",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://16642399309",SkyboxRt="rbxassetid://16642400745",MoonAngularSize=0},Realistic={StarCount=3000,SkyboxUp="rbxassetid://402560052",MoonTextureId="rbxasset://sky/moon.jpg",SkyboxFt="rbxassetid://402559953",SkyboxBk="rbxassetid://402559900",SkyboxDn="rbxassetid://402559927",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://402559983",SkyboxRt="rbxassetid://402560019",MoonAngularSize=0},Midnight={StarCount=3000,SkyboxUp="rbxassetid://154185031",MoonTextureId="rbxasset://sky/moon.jpg",SkyboxFt="rbxassetid://154185021",SkyboxBk="rbxassetid://154185004",SkyboxDn="rbxassetid://154184960",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://154184943",SkyboxRt="rbxassetid://154184972",MoonAngularSize=0},Antartica={StarCount=3000,SkyboxUp="rbxassetid://2118766003",MoonTextureId="rbxasset://sky/moon.jpg",SkyboxFt="rbxassetid://2118765204",SkyboxBk="rbxassetid://2118763079",SkyboxDn="rbxassetid://2118766919",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://2118764070",SkyboxRt="rbxassetid://2118761853"},Moon={StarCount=3000,SkyboxUp="rbxassetid://17489393055",MoonTextureId="rbxasset://sky/moon.jpg",SkyboxFt="rbxassetid://17489388310",SkyboxBk="rbxassetid://17489386489",SkyboxDn="rbxassetid://17489387417",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://17489389632",SkyboxRt="rbxassetid://17489391101"},NightMountains={StarCount=3000,MoonAngularSize=11,SkyboxUp="rbxassetid://264907379",MoonTextureId="rbxasset://sky/moon.jpg",SkyboxFt="rbxassetid://264909420",SkyboxBk="rbxassetid://264908339",SkyboxDn="rbxassetid://264907909",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://264909758",SkyboxRt="rbxassetid://264908886"},Art={StarCount=3000,MoonAngularSize=11,SkyboxUp="rbxassetid://9831769868",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://9831766232",SkyboxBk="rbxassetid://9831762777",SkyboxDn="rbxassetid://9831764283",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://9831768023",SkyboxRt="rbxassetid://9831768909"},Ame={StarCount=3000,MoonAngularSize=11,SkyboxUp="rbxassetid://160186148",MoonTextureId="rbxassetid://6444320592",SkyboxFt="rbxassetid://160186027",SkyboxBk="rbxassetid://160185927",SkyboxDn="rbxassetid://160185945",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://160186075",SkyboxRt="rbxassetid://160186126"},Dawn={StarCount=3000,MoonAngularSize=11,SkyboxUp="rbxassetid://250381047",SkyboxFt="rbxassetid://250380916",SkyboxBk="rbxassetid://250381017",SkyboxDn="rbxassetid://254156892",SunTextureId="rbxasset://sky/sun.jpg",SunAngularSize=21,SkyboxLf="rbxassetid://250380953",SkyboxRt="rbxassetid://250380985"}}
+
+local SkyChangerOriginals = nil
+local SkyChangerInstance = nil
+
+local function SkyChangerHideOriginals()
+    SkyChangerOriginals = SkyChangerOriginals or {}
+    local known = {}
+    for _, entry in ipairs(SkyChangerOriginals) do
+        if entry.Object then known[entry.Object] = true end
+    end
+    -- Catch skies inserted later by streamed maps or map scripts too.
+    for _, obj in ipairs(Lighting:GetChildren()) do
+        if obj:IsA("Sky") and obj ~= SkyChangerInstance and not known[obj] then
+            table.insert(SkyChangerOriginals, { Object = obj, Parent = obj.Parent })
+            pcall(function() obj.Parent = nil end)
+        end
+    end
+end
+
+local function SkyChangerRestore()
+    if SkyChangerInstance then
+        pcall(function() SkyChangerInstance:Destroy() end)
+        SkyChangerInstance = nil
+    end
+    if SkyChangerOriginals then
+        for _, entry in ipairs(SkyChangerOriginals) do
+            local obj, parent = entry.Object, entry.Parent
+            if obj then
+                pcall(function()
+                    if parent then obj.Parent = parent end
+                end)
+            end
+        end
+        SkyChangerOriginals = nil
+    end
+end
+
+local function SkyChangerApplyPreset(presetName)
+    local preset = SKY_PRESETS[presetName]
+    if type(preset) ~= "table" then return false end
+
+    SkyChangerHideOriginals()
+    if SkyChangerInstance then
+        pcall(function() SkyChangerInstance:Destroy() end)
+    end
+
+    local sky = Instance.new("Sky")
+    sky.Name = "AcidSkyChanger"
+    for property, value in pairs(preset) do
+        pcall(function() sky[property] = value end)
+    end
+    sky.Parent = Lighting
+    SkyChangerInstance = sky
+    return true
+end
+
+local function SkyChangerGetCustomAsset(baseName)
+    if type(getcustomasset) ~= "function" then return nil end
+
+    local stem = baseName:gsub("%.png$", ""):gsub("%.jpg$", "")
+    local candidates = { stem .. ".png", stem .. ".jpg" }
+    for _, fileName in ipairs(candidates) do
+        local ok, asset = pcall(function()
+            if type(isfile) == "function" and not isfile(fileName) then
+                return nil
+            end
+            return getcustomasset(fileName)
+        end)
+        if ok and type(asset) == "string" and asset ~= "" then
+            return asset
+        end
+    end
+    return nil
+end
+
+local function SkyChangerApplyCustom()
+    SkyChangerHideOriginals()
+    if SkyChangerInstance then
+        pcall(function() SkyChangerInstance:Destroy() end)
+    end
+
+    local files = {
+        SkyboxBk = "sky512_bk",
+        SkyboxDn = "sky512_dn",
+        SkyboxFt = "sky512_ft",
+        SkyboxLf = "sky512_lf",
+        SkyboxRt = "sky512_rt",
+        SkyboxUp = "sky512_up",
+    }
+
+    local sky = Instance.new("Sky")
+    sky.Name = "AcidCustomSky"
+    local loaded = 0
+    for property, stem in pairs(files) do
+        local asset = SkyChangerGetCustomAsset(stem)
+        if asset then
+            pcall(function() sky[property] = asset end)
+            loaded += 1
+        end
+    end
+
+    if loaded == 0 then
+        sky:Destroy()
+        SkyChangerRestore()
+        return false, "No sky images found. Import the six sky512_*.png files."
+    end
+
+    sky.Parent = Lighting
+    SkyChangerInstance = sky
+    return true, loaded
+end
+
+local SKY_GREEN = Color3.fromRGB(35, 155, 75)
+local SKY_DARK = Color3.fromRGB(40, 40, 40)
+local SKY_MUTED = Color3.fromRGB(25, 25, 25)
+
+local SkyChangerTitle = Instance.new("TextLabel")
+SkyChangerTitle.Size = UDim2.new(1, 0, 0, 24)
+SkyChangerTitle.BackgroundTransparency = 1
+SkyChangerTitle.Text = "SKY CHANGER"
+SkyChangerTitle.TextColor3 = Color3.fromRGB(220, 220, 220)
+SkyChangerTitle.Font = Enum.Font.GothamBold
+SkyChangerTitle.TextSize = 12
+SkyChangerTitle.TextXAlignment = Enum.TextXAlignment.Left
+SkyChangerTitle.ZIndex = 1003
+SkyChangerTitle.LayoutOrder = 30
+SkyChangerTitle.Parent = SkyPage
+
+-- This is the permission switch. Selecting a sky never enables it by itself.
+local SkyChangerToggle = Instance.new("TextButton")
+SkyChangerToggle.Size = UDim2.new(1, 0, 0, 30)
+SkyChangerToggle.BackgroundColor3 = SystemConfig.SkyChangerEnabled and SKY_GREEN or SKY_DARK
+SkyChangerToggle.TextColor3 = Color3.fromRGB(245, 245, 245)
+SkyChangerToggle.Text = "ALLOW SKY CHANGER: " .. (SystemConfig.SkyChangerEnabled and "ON" or "OFF")
+SkyChangerToggle.Font = Enum.Font.GothamBold
+SkyChangerToggle.TextSize = 12
+SkyChangerToggle.ZIndex = 1003
+SkyChangerToggle.LayoutOrder = 31
+SkyChangerToggle.Parent = SkyPage
+Instance.new("UICorner", SkyChangerToggle).CornerRadius = UDim.new(0, 4)
+
+local SkyChangerSelectedLabel = Instance.new("TextLabel")
+SkyChangerSelectedLabel.Size = UDim2.new(1, 0, 0, 20)
+SkyChangerSelectedLabel.BackgroundTransparency = 1
+SkyChangerSelectedLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+SkyChangerSelectedLabel.Font = Enum.Font.Gotham
+SkyChangerSelectedLabel.TextSize = 10
+SkyChangerSelectedLabel.TextXAlignment = Enum.TextXAlignment.Left
+SkyChangerSelectedLabel.ZIndex = 1003
+SkyChangerSelectedLabel.LayoutOrder = 32
+SkyChangerSelectedLabel.Parent = SkyPage
+
+local SkyPresetScroll = Instance.new("ScrollingFrame")
+SkyPresetScroll.Name = "SkyPresetList"
+SkyPresetScroll.Size = UDim2.new(1, 0, 0, 142)
+SkyPresetScroll.BackgroundColor3 = SKY_MUTED
+SkyPresetScroll.BorderSizePixel = 0
+SkyPresetScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+SkyPresetScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+SkyPresetScroll.ScrollBarThickness = 4
+SkyPresetScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+SkyPresetScroll.Active = true
+SkyPresetScroll.ZIndex = 1003
+SkyPresetScroll.LayoutOrder = 33
+SkyPresetScroll.Parent = SkyPage
+Instance.new("UICorner", SkyPresetScroll).CornerRadius = UDim.new(0, 4)
+
+local SkyPresetLayout = Instance.new("UIListLayout")
+SkyPresetLayout.Parent = SkyPresetScroll
+SkyPresetLayout.SortOrder = Enum.SortOrder.LayoutOrder
+SkyPresetLayout.Padding = UDim.new(0, 3)
+
+local SkyCustomToggle = Instance.new("TextButton")
+SkyCustomToggle.Size = UDim2.new(1, 0, 0, 30)
+SkyCustomToggle.BackgroundColor3 = SystemConfig.SkyChangerCustomEnabled and SKY_GREEN or SKY_DARK
+SkyCustomToggle.TextColor3 = Color3.fromRGB(245, 245, 245)
+SkyCustomToggle.Text = "SELECT CUSTOM SKY"
+SkyCustomToggle.Font = Enum.Font.GothamBold
+SkyCustomToggle.TextSize = 12
+SkyCustomToggle.ZIndex = 1003
+SkyCustomToggle.LayoutOrder = 34
+SkyCustomToggle.Parent = SkyPage
+Instance.new("UICorner", SkyCustomToggle).CornerRadius = UDim.new(0, 4)
+
+local SkyCustomHint = Instance.new("TextLabel")
+SkyCustomHint.Size = UDim2.new(1, 0, 0, 34)
+SkyCustomHint.BackgroundTransparency = 1
+SkyCustomHint.TextColor3 = Color3.fromRGB(170, 170, 170)
+SkyCustomHint.Text = "Select a sky below, then press ALLOW. For custom, import sky512_bk/dn/ft/lf/rt/up.png into executor workspace first (JPG also works)."
+SkyCustomHint.Font = Enum.Font.Gotham
+SkyCustomHint.TextSize = 9
+SkyCustomHint.TextWrapped = true
+SkyCustomHint.TextXAlignment = Enum.TextXAlignment.Left
+SkyCustomHint.ZIndex = 1003
+SkyCustomHint.LayoutOrder = 35
+SkyCustomHint.Parent = SkyPage
+
+SkyChangerApplySelected = function()
+    if SystemConfig.SkyChangerCustomEnabled then
+        local ok, result = SkyChangerApplyCustom()
+        if not ok then
+            SystemConfig.SkyChangerEnabled = false
+            warn("[ACID Sky Changer] " .. tostring(result))
+            return false
+        end
+        return true
+    end
+
+    local selected = SystemConfig.SkyChangerPreset
+    if selected and SKY_PRESETS[selected] then
+        return SkyChangerApplyPreset(selected)
+    end
+    return false
+end
+
+local function RefreshSkyChangerUI()
+    SkyChangerToggle.Text = "ALLOW SKY CHANGER: " .. (SystemConfig.SkyChangerEnabled and "ON" or "OFF")
+    SkyChangerToggle.BackgroundColor3 = SystemConfig.SkyChangerEnabled and SKY_GREEN or SKY_DARK
+    SkyCustomToggle.Text = SystemConfig.SkyChangerCustomEnabled and "CUSTOM SKY SELECTED" or "SELECT CUSTOM SKY"
+    SkyCustomToggle.BackgroundColor3 = SystemConfig.SkyChangerCustomEnabled and SKY_GREEN or SKY_DARK
+    local selectedName = SystemConfig.SkyChangerCustomEnabled and "Custom Sky" or tostring(SystemConfig.SkyChangerPreset or "None")
+    SkyChangerSelectedLabel.Text = "Selected: " .. selectedName .. "  |  " .. (SystemConfig.SkyChangerEnabled and "ALLOWED / ACTIVE" or "NOT ALLOWED")
+
+    for _, child in ipairs(SkyPresetScroll:GetChildren()) do
+        if child:IsA("TextButton") then
+            local selected = not SystemConfig.SkyChangerCustomEnabled
+                and child.Name == "SkyPreset_" .. tostring(SystemConfig.SkyChangerPreset)
+            child.BackgroundColor3 = selected and SKY_GREEN or SKY_DARK
+            child.Text = (selected and "✓ SELECTED  •  " or "SELECT  •  ") .. child.Name:gsub("^SkyPreset_", "")
+        end
+    end
+end
+
+local presetNames = {}
+for presetName in pairs(SKY_PRESETS) do
+    table.insert(presetNames, presetName)
+end
+table.sort(presetNames)
+
+for index, presetName in ipairs(presetNames) do
+    local presetButton = Instance.new("TextButton")
+    presetButton.Name = "SkyPreset_" .. presetName
+    presetButton.Size = UDim2.new(1, -6, 0, 27)
+    presetButton.BackgroundColor3 = SKY_DARK
+    presetButton.TextColor3 = Color3.fromRGB(245, 245, 245)
+    presetButton.Text = "SELECT  •  " .. presetName
+    presetButton.Font = Enum.Font.Gotham
+    presetButton.TextSize = 11
+    presetButton.LayoutOrder = index
+    presetButton.ZIndex = 1004
+    presetButton.Parent = SkyPresetScroll
+    Instance.new("UICorner", presetButton).CornerRadius = UDim.new(0, 4)
+
+    presetButton.MouseButton1Click:Connect(function()
+        -- Selection only. The master permission switch controls activation.
+        SystemConfig.SkyChangerPreset = presetName
+        SystemConfig.SkyChangerCustomEnabled = false
+        if SystemConfig.SkyChangerEnabled then
+            if not SkyChangerApplySelected() then
+                SystemConfig.SkyChangerEnabled = false
+                SkyChangerRestore()
+            end
+        end
+        RefreshSkyChangerUI()
+        SaveConfigData()
+    end)
+end
+
+SkyCustomToggle.MouseButton1Click:Connect(function()
+    -- Select/deselect custom mode; do not silently turn the feature on.
+    SystemConfig.SkyChangerCustomEnabled = not SystemConfig.SkyChangerCustomEnabled
+    if SystemConfig.SkyChangerEnabled then
+        if not SkyChangerApplySelected() then
+            SystemConfig.SkyChangerEnabled = false
+            SkyChangerRestore()
+        end
+    end
+    RefreshSkyChangerUI()
+    SaveConfigData()
+end)
+
+SkyChangerToggle.MouseButton1Click:Connect(function()
+    SystemConfig.SkyChangerEnabled = not SystemConfig.SkyChangerEnabled
+    if SystemConfig.SkyChangerEnabled then
+        if not SkyChangerApplySelected() then
+            SystemConfig.SkyChangerEnabled = false
+            SkyChangerRestore()
+        end
+    else
+        SkyChangerRestore()
+    end
+    RefreshSkyChangerUI()
+    SaveConfigData()
+end)
+
+-- Restore the user's original sky when the loader is unloaded.
+local SkyChangerWatcherRunning = true
+local function RestoreAcidSkyChanger()
+    SkyChangerWatcherRunning = false
+    SystemConfig.SkyChangerEnabled = false
+    SystemConfig.SkyChangerCustomEnabled = false
+    SkyChangerRestore()
+end
+
+RefreshSkyChangerUI()
+if SystemConfig.SkyChangerEnabled then
+    if SystemConfig.SkyChangerCustomEnabled then
+        local ok = SkyChangerApplyCustom()
+        if not ok then
+            SystemConfig.SkyChangerEnabled = false
+            SystemConfig.SkyChangerCustomEnabled = false
+            SaveConfigData()
+        end
+    elseif SystemConfig.SkyChangerPreset and SKY_PRESETS[SystemConfig.SkyChangerPreset] then
+        SkyChangerApplyPreset(SystemConfig.SkyChangerPreset)
+    else
+        SystemConfig.SkyChangerEnabled = false
+        SaveConfigData()
+    end
+    RefreshSkyChangerUI()
+end
+
+-- Keep the selected sky applied when a game swaps Lighting skies during map changes.
+Lighting.ChildAdded:Connect(function(child)
+    if not SkyChangerWatcherRunning or not SystemConfig.SkyChangerEnabled then return end
+    if child:IsA("Sky") and child ~= SkyChangerInstance then
+        task.defer(function()
+            if not SkyChangerWatcherRunning or not SystemConfig.SkyChangerEnabled then return end
+            SkyChangerHideOriginals()
+            if not SkyChangerInstance or SkyChangerInstance.Parent ~= Lighting then
+                if SystemConfig.SkyChangerCustomEnabled then
+                    SkyChangerApplyCustom()
+                elseif SystemConfig.SkyChangerPreset and SKY_PRESETS[SystemConfig.SkyChangerPreset] then
+                    SkyChangerApplyPreset(SystemConfig.SkyChangerPreset)
+                end
+            end
+        end)
+    end
+end)
+
+task.spawn(function()
+    while SkyChangerWatcherRunning do
+        task.wait(1)
+        if SystemConfig.SkyChangerEnabled then
+            SkyChangerHideOriginals()
+            if not SkyChangerInstance or SkyChangerInstance.Parent ~= Lighting then
+                if SystemConfig.SkyChangerCustomEnabled then
+                    SkyChangerApplyCustom()
+                elseif SystemConfig.SkyChangerPreset and SKY_PRESETS[SystemConfig.SkyChangerPreset] then
+                    SkyChangerApplyPreset(SystemConfig.SkyChangerPreset)
+                end
+            end
+        end
+    end
+end)
+
+-- SkyChanger is not added to Delta's Auto Execute or teleport queue.
+-- Its selection and ON/OFF state are saved in ACID's own config.
+-- The loader reapplies it after each saved script finishes executing.
+-- ==================================================
+
+
+MakeSectionLabel("UNLOAD LOADER", 90, UISettingsPage)
+
+-- UNLOAD LOADER
+local UnloadLoaderBtn = Instance.new("TextButton")
+UnloadLoaderBtn.Size = UDim2.new(1, 0, 0, 30)
+UnloadLoaderBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+UnloadLoaderBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
+UnloadLoaderBtn.Text = "UNLOAD"
+UnloadLoaderBtn.Font = Enum.Font.GothamBold
+UnloadLoaderBtn.TextSize = 13
+UnloadLoaderBtn.ZIndex = 1003
+UnloadLoaderBtn.LayoutOrder = 91
+UnloadLoaderBtn.Parent = UISettingsPage
+Instance.new("UICorner", UnloadLoaderBtn).CornerRadius = UDim.new(0, 5)
+
+local unloadArmed = false
+local unloadToken = 0
+UnloadLoaderBtn.MouseButton1Click:Connect(function()
+    if not unloadArmed then
+        unloadArmed = true
+        unloadToken += 1
+        local thisToken = unloadToken
+        UnloadLoaderBtn.Text = "CONFIRM?"
+        UnloadLoaderBtn.BackgroundColor3 = Color3.fromRGB(90, 50, 50)
+        task.delay(2.8, function()
+            if UnloadLoaderBtn.Parent and unloadArmed and unloadToken == thisToken then
+                unloadArmed = false
+                UnloadLoaderBtn.Text = "UNLOAD"
+                UnloadLoaderBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+            end
+        end)
+        return
+    end
+
+    pcall(RestoreAcidSkyChanger)
+
+    for name in pairs(ActiveUIElements) do
+        if ActiveUIElements[name] then
+            for _, inst in ipairs(ActiveUIElements[name]) do
+                pcall(function() if inst and inst.Parent then inst:Destroy() end end)
+            end
+        end
+    end
+    table.clear(ActiveUIElements)
+
+    pcall(function()
+        if gui and gui.Parent then gui:Destroy() end
+    end)
+    pcall(function()
+        if ToastGui and ToastGui.Parent then ToastGui:Destroy() end
+    end)
+    pcall(function()
+        local ch = playerGui:FindFirstChild("AcidCrosshairTop")
+        if ch then ch:Destroy() end
+    end)
+    pcall(function()
+        local cg = game:GetService("CoreGui")
+        local ch2 = cg:FindFirstChild("AcidCrosshairTop")
+        if ch2 then ch2:Destroy() end
+    end)
+end)
+
+-- CROSSHAIR CONTROLS (kept compact)
+local CrosshairTitle = Instance.new("TextLabel")
+CrosshairTitle.Size = UDim2.new(1, 0, 0, 24)
+CrosshairTitle.BackgroundTransparency = 1
+CrosshairTitle.Text = "CROSSHAIR SETTINGS"
+CrosshairTitle.TextColor3 = Color3.fromRGB(220, 220, 220)
+CrosshairTitle.Font = Enum.Font.GothamBold
+CrosshairTitle.TextSize = 12
+CrosshairTitle.TextXAlignment = Enum.TextXAlignment.Left
+CrosshairTitle.ZIndex = 1003
+CrosshairTitle.LayoutOrder = 7
+CrosshairTitle.Parent = CrosshairPage
+
+local CrosshairTextInput = Instance.new("TextBox")
+CrosshairTextInput.Size = UDim2.new(1, 0, 0, 30)
+CrosshairTextInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+CrosshairTextInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+CrosshairTextInput.PlaceholderText = "Femboy"
+CrosshairTextInput.Text = SystemConfig.CrosshairText
+CrosshairTextInput.Font = Enum.Font.Gotham
+CrosshairTextInput.TextSize = 12
+CrosshairTextInput.ZIndex = 1003
+CrosshairTextInput.LayoutOrder = 10
+CrosshairTextInput.Parent = CrosshairPage
+Instance.new("UICorner", CrosshairTextInput).CornerRadius = UDim.new(0, 4)
+
+local CrosshairToggleBtn = Instance.new("TextButton")
+CrosshairToggleBtn.Size = UDim2.new(1, 0, 0, 30)
+CrosshairToggleBtn.BackgroundColor3 = SystemConfig.CrosshairEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+CrosshairToggleBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+CrosshairToggleBtn.Text = "CROSSHAIR: " .. (SystemConfig.CrosshairEnabled and "ON" or "OFF")
+CrosshairToggleBtn.Font = Enum.Font.GothamBold
+CrosshairToggleBtn.TextSize = 14
+CrosshairToggleBtn.ZIndex = 1003
+CrosshairToggleBtn.LayoutOrder = 8
+CrosshairToggleBtn.Parent = CrosshairPage
+Instance.new("UICorner", CrosshairToggleBtn).CornerRadius = UDim.new(0, 4)
+
+local TextToggleBtn = Instance.new("TextButton")
+TextToggleBtn.Size = UDim2.new(1, 0, 0, 30)
+TextToggleBtn.BackgroundColor3 = SystemConfig.CrosshairTextEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+TextToggleBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+TextToggleBtn.Text = "CROSSHAIR TEXT: " .. (SystemConfig.CrosshairTextEnabled and "ON" or "OFF")
+TextToggleBtn.Font = Enum.Font.GothamBold
+TextToggleBtn.TextSize = 14
+TextToggleBtn.ZIndex = 1003
+TextToggleBtn.LayoutOrder = 9
+TextToggleBtn.Parent = CrosshairPage
+Instance.new("UICorner", TextToggleBtn).CornerRadius = UDim.new(0, 4)
+
+-- SOUND SETTINGS
+local SoundTitle = Instance.new("TextLabel")
+SoundTitle.Size = UDim2.new(1, 0, 0, 24)
+SoundTitle.BackgroundTransparency = 1
+SoundTitle.Text = "SOUND SETTINGS"
+SoundTitle.TextColor3 = Color3.fromRGB(220, 220, 220)
+SoundTitle.Font = Enum.Font.GothamBold
+SoundTitle.TextSize = 12
+SoundTitle.TextXAlignment = Enum.TextXAlignment.Left
+SoundTitle.ZIndex = 1003
+SoundTitle.LayoutOrder = 44
+SoundTitle.Parent = QSoundPage
+
+local HitSoundToggle = Instance.new("TextButton")
+HitSoundToggle.Size = UDim2.new(1, 0, 0, 30)
+HitSoundToggle.BackgroundColor3 = SystemConfig.HitSoundEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+HitSoundToggle.TextColor3 = Color3.fromRGB(220, 220, 220)
+HitSoundToggle.Text = "MINECRAFT HIT SOUND: " .. (SystemConfig.HitSoundEnabled and "ON" or "OFF")
+HitSoundToggle.Font = Enum.Font.GothamBold
+HitSoundToggle.TextSize = 14
+HitSoundToggle.ZIndex = 1003
+HitSoundToggle.LayoutOrder = 45
+HitSoundToggle.Parent = QSoundPage
+Instance.new("UICorner", HitSoundToggle).CornerRadius = UDim.new(0, 4)
+
+local KillSoundToggle = Instance.new("TextButton")
+KillSoundToggle.Size = UDim2.new(1, 0, 0, 30)
+KillSoundToggle.BackgroundColor3 = SystemConfig.KillSoundEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+KillSoundToggle.TextColor3 = Color3.fromRGB(220, 220, 220)
+KillSoundToggle.Text = "KILL SOUND: " .. (SystemConfig.KillSoundEnabled and "ON" or "OFF")
+KillSoundToggle.Font = Enum.Font.GothamBold
+KillSoundToggle.TextSize = 14
+KillSoundToggle.ZIndex = 1003
+KillSoundToggle.LayoutOrder = 46
+KillSoundToggle.Parent = QSoundPage
+Instance.new("UICorner", KillSoundToggle).CornerRadius = UDim.new(0, 4)
+
+-- Kill sound volume control: 50% preserves the game's original sound volume.
+local ActiveKillSounds = setmetatable({}, { __mode = "k" })
+local KillSoundVolumeRow = Instance.new("Frame")
+KillSoundVolumeRow.Name = "KillSoundVolumeRow"
+KillSoundVolumeRow.Size = UDim2.new(1, 0, 0, 30)
+KillSoundVolumeRow.BackgroundTransparency = 1
+KillSoundVolumeRow.LayoutOrder = 46.5
+KillSoundVolumeRow.ZIndex = 1003
+KillSoundVolumeRow.Parent = QSoundPage
+
+local KillSoundVolumeLabel = Instance.new("TextLabel")
+KillSoundVolumeLabel.Size = UDim2.new(1, -76, 1, 0)
+KillSoundVolumeLabel.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+KillSoundVolumeLabel.BackgroundTransparency = 0
+KillSoundVolumeLabel.TextColor3 = Color3.fromRGB(230, 230, 230)
+KillSoundVolumeLabel.Text = "KILL SOUND VOLUME: " .. tostring(SystemConfig.KillSoundVolume) .. "%"
+KillSoundVolumeLabel.Font = Enum.Font.GothamBold
+KillSoundVolumeLabel.TextSize = 11
+KillSoundVolumeLabel.ZIndex = 1004
+KillSoundVolumeLabel.Parent = KillSoundVolumeRow
+Instance.new("UICorner", KillSoundVolumeLabel).CornerRadius = UDim.new(0, 4)
+
+local KillSoundVolumeMinus = Instance.new("TextButton")
+KillSoundVolumeMinus.Size = UDim2.fromOffset(32, 30)
+KillSoundVolumeMinus.Position = UDim2.new(1, -70, 0, 0)
+KillSoundVolumeMinus.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+KillSoundVolumeMinus.TextColor3 = Color3.fromRGB(255, 255, 255)
+KillSoundVolumeMinus.Text = "-"
+KillSoundVolumeMinus.Font = Enum.Font.GothamBold
+KillSoundVolumeMinus.TextSize = 18
+KillSoundVolumeMinus.ZIndex = 1004
+KillSoundVolumeMinus.Parent = KillSoundVolumeRow
+Instance.new("UICorner", KillSoundVolumeMinus).CornerRadius = UDim.new(0, 4)
+
+local KillSoundVolumePlus = Instance.new("TextButton")
+KillSoundVolumePlus.Size = UDim2.fromOffset(32, 30)
+KillSoundVolumePlus.Position = UDim2.new(1, -34, 0, 0)
+KillSoundVolumePlus.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+KillSoundVolumePlus.TextColor3 = Color3.fromRGB(255, 255, 255)
+KillSoundVolumePlus.Text = "+"
+KillSoundVolumePlus.Font = Enum.Font.GothamBold
+KillSoundVolumePlus.TextSize = 18
+KillSoundVolumePlus.ZIndex = 1004
+KillSoundVolumePlus.Parent = KillSoundVolumeRow
+Instance.new("UICorner", KillSoundVolumePlus).CornerRadius = UDim.new(0, 4)
+
+local function RefreshKillSoundVolume()
+    KillSoundVolumeLabel.Text = "KILL SOUND VOLUME: " .. tostring(SystemConfig.KillSoundVolume) .. "%"
+    KillSoundToggle.BackgroundColor3 = SystemConfig.KillSoundEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    KillSoundToggle.Text = "KILL SOUND: " .. (SystemConfig.KillSoundEnabled and "ON" or "OFF")
+end
+
+local function SetKillSoundVolume(delta)
+    SystemConfig.KillSoundVolume = math.clamp(SystemConfig.KillSoundVolume + delta, 0, 100)
+    -- Zero volume always disables the effect; any positive volume enables it.
+    SystemConfig.KillSoundEnabled = SystemConfig.KillSoundVolume > 0
+    RefreshKillSoundVolume()
+    SaveConfigData()
+    for sound, originalVolume in pairs(ActiveKillSounds) do
+        if sound and sound.Parent then
+            pcall(function()
+                sound.Volume = math.clamp(originalVolume * (SystemConfig.KillSoundVolume / 50), 0, 10)
+            end)
+        end
+    end
+end
+
+KillSoundVolumeMinus.MouseButton1Click:Connect(function()
+    SetKillSoundVolume(-10)
+end)
+KillSoundVolumePlus.MouseButton1Click:Connect(function()
+    SetKillSoundVolume(10)
+end)
+RefreshKillSoundVolume()
+
+local KillSoundIdInput = Instance.new("TextBox")
+KillSoundIdInput.Size = UDim2.new(1, 0, 0, 30)
+KillSoundIdInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+KillSoundIdInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+KillSoundIdInput.PlaceholderText = "Kill sound Roblox ID..."
+KillSoundIdInput.Text = SystemConfig.KillSoundId
+KillSoundIdInput.Font = Enum.Font.Code
+KillSoundIdInput.TextSize = 12
+KillSoundIdInput.ZIndex = 1003
+KillSoundIdInput.LayoutOrder = 47
+KillSoundIdInput.Parent = QSoundPage
+Instance.new("UICorner", KillSoundIdInput).CornerRadius = UDim.new(0, 4)
+
+HitSoundToggle.MouseButton1Click:Connect(function()
+    SystemConfig.HitSoundEnabled = not SystemConfig.HitSoundEnabled
+    HitSoundToggle.BackgroundColor3 = SystemConfig.HitSoundEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    HitSoundToggle.Text = "MINECRAFT HIT SOUND: " .. (SystemConfig.HitSoundEnabled and "ON" or "OFF")
+    SaveConfigData()
+    Notify("Hit Sound: " .. (SystemConfig.HitSoundEnabled and "ON" or "OFF"))
+end)
+
+KillSoundToggle.MouseButton1Click:Connect(function()
+    if SystemConfig.KillSoundVolume <= 0 then
+        SystemConfig.KillSoundEnabled = false
+    else
+        SystemConfig.KillSoundEnabled = not SystemConfig.KillSoundEnabled
+    end
+    KillSoundToggle.BackgroundColor3 = SystemConfig.KillSoundEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    KillSoundToggle.Text = "KILL SOUND: " .. (SystemConfig.KillSoundEnabled and "ON" or "OFF")
+    SaveConfigData()
+    Notify("Kill Sound: " .. (SystemConfig.KillSoundEnabled and "ON" or "OFF"))
+end)
+
+KillSoundIdInput.FocusLost:Connect(function()
+    SystemConfig.KillSoundId = KillSoundIdInput.Text:match("%d+") or SystemConfig.KillSoundId
+    KillSoundIdInput.Text = SystemConfig.KillSoundId
+    SaveConfigData()
+end)
+
+local KillSoundNameInput = Instance.new("TextBox")
+KillSoundNameInput.Size = UDim2.new(1, 0, 0, 30)
+KillSoundNameInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+KillSoundNameInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+KillSoundNameInput.PlaceholderText = "Name for this kill sound..."
+KillSoundNameInput.Text = ""
+KillSoundNameInput.Font = Enum.Font.Gotham
+KillSoundNameInput.TextSize = 12
+KillSoundNameInput.ZIndex = 1003
+KillSoundNameInput.LayoutOrder = 48
+KillSoundNameInput.Parent = QSoundPage
+Instance.new("UICorner", KillSoundNameInput).CornerRadius = UDim.new(0, 4)
+
+local SaveKillBtn = Instance.new("TextButton")
+SaveKillBtn.Size = UDim2.new(1, 0, 0, 30)
+SaveKillBtn.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
+SaveKillBtn.TextColor3 = Color3.fromRGB(225, 225, 225)
+SaveKillBtn.Text = "SAVE KILL SOUND"
+SaveKillBtn.Font = Enum.Font.GothamBold
+SaveKillBtn.TextSize = 12
+SaveKillBtn.ZIndex = 1003
+SaveKillBtn.LayoutOrder = 49
+SaveKillBtn.Parent = QSoundPage
+Instance.new("UICorner", SaveKillBtn).CornerRadius = UDim.new(0, 4)
+
+local KillSoundList = Instance.new("Frame")
+KillSoundList.Size = UDim2.new(1, 0, 0, 0)
+KillSoundList.BackgroundTransparency = 1
+KillSoundList.AutomaticSize = Enum.AutomaticSize.Y
+KillSoundList.ZIndex = 1003
+KillSoundList.LayoutOrder = 50
+KillSoundList.Parent = QSoundPage
+local ksl = Instance.new("UIListLayout")
+ksl.Parent = KillSoundList
+ksl.Padding = UDim.new(0, 4)
+
+local function rebuildKillSounds()
+    for _, c in ipairs(KillSoundList:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    SystemConfig.SelectedKillSounds = SystemConfig.SelectedKillSounds or {}
+    for name, id in pairs(SystemConfig.SavedKillSounds or {}) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 30)
+        row.BackgroundTransparency = 1
+        row.Parent = KillSoundList
+        local select = Instance.new("TextButton")
+        select.Size = UDim2.new(0.84, -3, 1, 0)
+        select.BackgroundColor3 = SystemConfig.SelectedKillSounds[name] and Color3.fromRGB(75,75,75) or Color3.fromRGB(42,42,42)
+        select.TextColor3 = Color3.fromRGB(230,230,230)
+        select.Text = (SystemConfig.SelectedKillSounds[name] and "✓  " or "□  ") .. name
+        select.Font = Enum.Font.Gotham
+        select.TextSize = 10
+        select.TextTruncate = Enum.TextTruncate.AtEnd
+        select.AutoButtonColor = true
+        select.Parent = row
+        Instance.new("UICorner", select).CornerRadius = UDim.new(0,4)
+        local del = Instance.new("TextButton")
+        del.Size = UDim2.new(0.16, -2, 1, 0)
+        del.Position = UDim2.new(0.84, 0, 0, 0)
+        del.BackgroundColor3 = Color3.fromRGB(70,40,40)
+        del.TextColor3 = Color3.fromRGB(255,130,130)
+        del.Text = "X"
+        del.Font = Enum.Font.GothamBold
+        del.TextSize = 10
+        del.Parent = row
+        Instance.new("UICorner", del).CornerRadius = UDim.new(0,4)
+        select.MouseButton1Click:Connect(function()
+            if SystemConfig.SelectedKillSounds[name] then
+                SystemConfig.SelectedKillSounds[name] = nil
+            else
+                SystemConfig.SelectedKillSounds[name] = true
+            end
+            SaveConfigData()
+            rebuildKillSounds()
+        end)
+        del.MouseButton1Click:Connect(function()
+            SystemConfig.SavedKillSounds[name] = nil
+            SystemConfig.SelectedKillSounds[name] = nil
+            SaveConfigData()
+            rebuildKillSounds()
+        end)
+    end
+end
+
+SaveKillBtn.MouseButton1Click:Connect(function()
+    local n = KillSoundNameInput.Text
+    local id = KillSoundIdInput.Text:match("%d+")
+    if n == "" or not id then return end
+    SystemConfig.SavedKillSounds = SystemConfig.SavedKillSounds or {}
+    SystemConfig.SavedKillSounds[n] = id
+    SystemConfig.SelectedKillSounds[n] = true
+    SystemConfig.KillSoundId = id
+    SaveConfigData()
+    KillSoundNameInput.Text = ""
+    rebuildKillSounds()
+end)
+
+rebuildKillSounds()
+
+-- Crosshair colour selector
+local CROSSHAIR_COLOR_MODES = {"Pure White", "Red and Black", "White and Black", "Rainbow"}
+local ColorModeBtn = Instance.new("TextButton")
+ColorModeBtn.Size = UDim2.new(1, 0, 0, 30)
+ColorModeBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+ColorModeBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+ColorModeBtn.Font = Enum.Font.GothamBold
+ColorModeBtn.TextSize = 14
+ColorModeBtn.ZIndex = 1003
+ColorModeBtn.LayoutOrder = 12
+ColorModeBtn.Parent = CrosshairPage
+ColorModeBtn.AutoButtonColor = false
+Instance.new("UICorner", ColorModeBtn).CornerRadius = UDim.new(0, 4)
+
+local function AddModePressFeedback(button)
+    local idleColor = Color3.fromRGB(45, 45, 45)
+    local pressedColor = Color3.fromRGB(78, 78, 78)
+    button.AutoButtonColor = false
+    button.BackgroundColor3 = idleColor
+    button.MouseButton1Down:Connect(function()
+        button.BackgroundColor3 = pressedColor
+    end)
+    button.MouseButton1Up:Connect(function()
+        button.BackgroundColor3 = idleColor
+    end)
+    button.MouseLeave:Connect(function()
+        button.BackgroundColor3 = idleColor
+    end)
+end
+
+AddModePressFeedback(ColorModeBtn)
+
+local function RefreshCrosshairColorButton()
+    local mode = SystemConfig.CrosshairColorMode or "Pure White"
+    ColorModeBtn.Text = "CROSSHAIR COLOUR: " .. mode:upper()
+end
+
+ColorModeBtn.MouseButton1Click:Connect(function()
+    local currentIndex = table.find(CROSSHAIR_COLOR_MODES, SystemConfig.CrosshairColorMode) or 1
+    local nextIndex = currentIndex % #CROSSHAIR_COLOR_MODES + 1
+    SystemConfig.CrosshairColorMode = CROSSHAIR_COLOR_MODES[nextIndex]
+    RefreshCrosshairColorButton()
+    SaveConfigData()
+end)
+RefreshCrosshairColorButton()
+
+local CrosshairModeBtn = Instance.new("TextButton")
+CrosshairModeBtn.Name = "CrosshairModeButton"
+CrosshairModeBtn.Size = UDim2.new(1, 0, 0, 30)
+CrosshairModeBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+CrosshairModeBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+CrosshairModeBtn.Font = Enum.Font.GothamBold
+CrosshairModeBtn.TextSize = 14
+CrosshairModeBtn.ZIndex = 1003
+CrosshairModeBtn.LayoutOrder = 11
+CrosshairModeBtn.Parent = CrosshairPage
+CrosshairModeBtn.AutoButtonColor = false
+Instance.new("UICorner", CrosshairModeBtn).CornerRadius = UDim.new(0, 4)
+
+local CROSSHAIR_MODES = {"Default", "Dynamic", "Shard"}
+local function RefreshCrosshairModeButton()
+    CrosshairModeBtn.Text = "CROSSHAIR: " .. (SystemConfig.CrosshairMode or "Default"):upper()
+end
+
+AddModePressFeedback(CrosshairModeBtn)
+
+CrosshairModeBtn.MouseButton1Click:Connect(function()
+    local currentIndex = table.find(CROSSHAIR_MODES, SystemConfig.CrosshairMode) or 1
+    SystemConfig.CrosshairMode = CROSSHAIR_MODES[currentIndex % #CROSSHAIR_MODES + 1]
+    RefreshCrosshairModeButton()
+    SaveConfigData()
+end)
+
+RefreshCrosshairModeButton()
+
+local SpinLabel = Instance.new("TextLabel")
+SpinLabel.Size = UDim2.new(1, 0, 0, 18)
+SpinLabel.BackgroundTransparency = 1
+SpinLabel.Text = "CROSSHAIR SPIN SPEED (deg/s)"
+SpinLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+SpinLabel.Font = Enum.Font.Gotham
+SpinLabel.TextSize = 11
+SpinLabel.TextXAlignment = Enum.TextXAlignment.Left
+SpinLabel.ZIndex = 1003
+SpinLabel.LayoutOrder = 14
+SpinLabel.Parent = CrosshairPage
+
+local SpinInput = Instance.new("TextBox")
+SpinInput.Size = UDim2.new(1, 0, 0, 30)
+SpinInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+SpinInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpinInput.Text = tostring(SystemConfig.CrosshairSpinSpeed)
+SpinInput.Font = Enum.Font.Code
+SpinInput.TextSize = 12
+SpinInput.ZIndex = 1003
+SpinInput.LayoutOrder = 15
+SpinInput.Parent = CrosshairPage
+Instance.new("UICorner", SpinInput).CornerRadius = UDim.new(0, 4)
+
+SpinInput.FocusLost:Connect(function()
+    local n = tonumber(SpinInput.Text)
+    if n then SystemConfig.CrosshairSpinSpeed = math.clamp(n, -2000, 2000) end
+    SpinInput.Text = tostring(SystemConfig.CrosshairSpinSpeed)
+    SaveConfigData()
+end)
+
+local PulseLabel = Instance.new("TextLabel")
+PulseLabel.Size = UDim2.new(1, 0, 0, 18)
+PulseLabel.BackgroundTransparency = 1
+PulseLabel.Text = "CROSSHAIR PULSE / ZOOM SPEED"
+PulseLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+PulseLabel.Font = Enum.Font.Gotham
+PulseLabel.TextSize = 11
+PulseLabel.TextXAlignment = Enum.TextXAlignment.Left
+PulseLabel.ZIndex = 1003
+PulseLabel.LayoutOrder = 16
+PulseLabel.Parent = CrosshairPage
+
+local PulseInput = Instance.new("TextBox")
+PulseInput.Size = UDim2.new(1, 0, 0, 30)
+PulseInput.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+PulseInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+PulseInput.Text = tostring(SystemConfig.CrosshairPulseSpeed)
+PulseInput.Font = Enum.Font.Code
+PulseInput.TextSize = 12
+PulseInput.ZIndex = 1003
+PulseInput.LayoutOrder = 17
+PulseInput.Parent = CrosshairPage
+Instance.new("UICorner", PulseInput).CornerRadius = UDim.new(0, 4)
+
+PulseInput.FocusLost:Connect(function()
+    local n = tonumber(PulseInput.Text)
+    if n then SystemConfig.CrosshairPulseSpeed = math.clamp(n, 0, 50) end
+    PulseInput.Text = tostring(SystemConfig.CrosshairPulseSpeed)
+    SaveConfigData()
+end)
+
+MakeSectionLabel("OUTLINE", 18, CrosshairPage)
+
+local CrosshairOutlineBtn = Instance.new("TextButton")
+CrosshairOutlineBtn.Size = UDim2.new(1, 0, 0, 30)
+CrosshairOutlineBtn.BackgroundColor3 = SystemConfig.CrosshairOutlineEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+CrosshairOutlineBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+CrosshairOutlineBtn.Text = "OUTLINE: " .. (SystemConfig.CrosshairOutlineEnabled and "ON" or "OFF")
+CrosshairOutlineBtn.Font = Enum.Font.GothamBold
+CrosshairOutlineBtn.TextSize = 14
+CrosshairOutlineBtn.ZIndex = 1003
+CrosshairOutlineBtn.LayoutOrder = 19
+CrosshairOutlineBtn.Parent = CrosshairPage
+Instance.new("UICorner", CrosshairOutlineBtn).CornerRadius = UDim.new(0, 4)
+
+CrosshairOutlineBtn.MouseButton1Click:Connect(function()
+    SystemConfig.CrosshairOutlineEnabled = not SystemConfig.CrosshairOutlineEnabled
+    CrosshairOutlineBtn.BackgroundColor3 = SystemConfig.CrosshairOutlineEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    CrosshairOutlineBtn.Text = "OUTLINE: " .. (SystemConfig.CrosshairOutlineEnabled and "ON" or "OFF")
+    SaveConfigData()
+end)
+
+local TextOutlineBtn = Instance.new("TextButton")
+TextOutlineBtn.Size = UDim2.new(1, 0, 0, 30)
+TextOutlineBtn.BackgroundColor3 = SystemConfig.CrosshairTextOutlineEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+TextOutlineBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+TextOutlineBtn.Text = "TEXT OUTLINE: " .. (SystemConfig.CrosshairTextOutlineEnabled and "ON" or "OFF")
+TextOutlineBtn.Font = Enum.Font.GothamBold
+TextOutlineBtn.TextSize = 14
+TextOutlineBtn.ZIndex = 1003
+TextOutlineBtn.LayoutOrder = 20
+TextOutlineBtn.Parent = CrosshairPage
+Instance.new("UICorner", TextOutlineBtn).CornerRadius = UDim.new(0, 4)
+
+TextOutlineBtn.MouseButton1Click:Connect(function()
+    SystemConfig.CrosshairTextOutlineEnabled = not SystemConfig.CrosshairTextOutlineEnabled
+    TextOutlineBtn.BackgroundColor3 = SystemConfig.CrosshairTextOutlineEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    TextOutlineBtn.Text = "TEXT OUTLINE: " .. (SystemConfig.CrosshairTextOutlineEnabled and "ON" or "OFF")
+    SaveConfigData()
+end)
+
+MakeSectionLabel("GLOW", 21, CrosshairPage)
+
+local CrosshairGlowBtn = Instance.new("TextButton")
+CrosshairGlowBtn.Size = UDim2.new(1, 0, 0, 30)
+CrosshairGlowBtn.BackgroundColor3 = SystemConfig.CrosshairGlowEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+CrosshairGlowBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+CrosshairGlowBtn.Text = "GLOW: " .. (SystemConfig.CrosshairGlowEnabled and "ON" or "OFF")
+CrosshairGlowBtn.Font = Enum.Font.GothamBold
+CrosshairGlowBtn.TextSize = 14
+CrosshairGlowBtn.ZIndex = 1003
+CrosshairGlowBtn.LayoutOrder = 22
+CrosshairGlowBtn.Parent = CrosshairPage
+Instance.new("UICorner", CrosshairGlowBtn).CornerRadius = UDim.new(0, 4)
+
+CrosshairGlowBtn.MouseButton1Click:Connect(function()
+    SystemConfig.CrosshairGlowEnabled = not SystemConfig.CrosshairGlowEnabled
+    CrosshairGlowBtn.BackgroundColor3 = SystemConfig.CrosshairGlowEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    CrosshairGlowBtn.Text = "GLOW: " .. (SystemConfig.CrosshairGlowEnabled and "ON" or "OFF")
+    SaveConfigData()
+end)
+
+local CrosshairTextGlowBtn = Instance.new("TextButton")
+CrosshairTextGlowBtn.Size = UDim2.new(1, 0, 0, 30)
+CrosshairTextGlowBtn.BackgroundColor3 = SystemConfig.CrosshairTextGlowEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+CrosshairTextGlowBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+CrosshairTextGlowBtn.Text = "TEXT GLOW: " .. (SystemConfig.CrosshairTextGlowEnabled and "ON" or "OFF")
+CrosshairTextGlowBtn.Font = Enum.Font.GothamBold
+CrosshairTextGlowBtn.TextSize = 14
+CrosshairTextGlowBtn.ZIndex = 1003
+CrosshairTextGlowBtn.LayoutOrder = 23
+CrosshairTextGlowBtn.Parent = CrosshairPage
+Instance.new("UICorner", CrosshairTextGlowBtn).CornerRadius = UDim.new(0, 4)
+
+CrosshairTextGlowBtn.MouseButton1Click:Connect(function()
+    SystemConfig.CrosshairTextGlowEnabled = not SystemConfig.CrosshairTextGlowEnabled
+    CrosshairTextGlowBtn.BackgroundColor3 = SystemConfig.CrosshairTextGlowEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    CrosshairTextGlowBtn.Text = "TEXT GLOW: " .. (SystemConfig.CrosshairTextGlowEnabled and "ON" or "OFF")
+    SaveConfigData()
+end)
+
+local function RefreshPage2Canvas()
+    Page2Frame.CanvasSize = UDim2.new(0, 0, 0, Page2Layout.AbsoluteContentSize.Y + 6)
+end
+Page2Layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(RefreshPage2Canvas)
+RefreshPage2Canvas()
+for _, featurePage in ipairs(FeaturePages) do
+    local featureLayout = featurePage:FindFirstChild("FeatureLayout")
+    if featureLayout then
+        featureLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            featurePage.CanvasSize = UDim2.new(0, 0, 0, featureLayout.AbsoluteContentSize.Y + 8)
+        end)
+        featurePage.CanvasSize = UDim2.new(0, 0, 0, featureLayout.AbsoluteContentSize.Y + 8)
+    end
+end
+
+-- ================= CORE EXECUTION =================
+-- SkyChangerApplySelected is assigned in the SkyChanger section above.
+local function ReapplySkyAfterScript()
+    if not SystemConfig.SkyChangerEnabled or not SkyChangerApplySelected then return end
+    -- Some scripts replace Lighting after their main chunk returns.
+    for _, delaySeconds in ipairs({0.15, 0.6, 1.5}) do
+        task.delay(delaySeconds, function()
+            if SystemConfig.SkyChangerEnabled and SkyChangerApplySelected then
+                pcall(SkyChangerApplySelected)
+            end
+        end)
+    end
+end
+
+local function PureCleanupScript(name: string)
+    if ActiveUIElements[name] then
+        for _, instance in ipairs(ActiveUIElements[name]) do
+            pcall(function() instance:Destroy() end)
+        end
+        ActiveUIElements[name] = nil
+    end
+end
+
+local function FastTrackExecuteScript(name: string, code: string)
+    PureCleanupScript(name)
+    ActiveUIElements[name] = {}
+
+    local initialGuis = playerGui:GetChildren()
+
+    local func, err = loadstring(code)
+    if func then
+        task.spawn(function()
+            local success, runErr = pcall(func)
+            -- Reapply the remembered sky after every saved-script execution.
+            ReapplySkyAfterScript()
+            if not success then
+                warn("[AXIOM RUNTIME EXCEPTION] " .. tostring(runErr))
+                Notify("Error in " .. name)
+            else
+                task.wait(0.3)
+                for _, child in ipairs(playerGui:GetChildren()) do
+                    if child:IsA("ScreenGui") and not table.find(initialGuis, child) and child.Name ~= "AcidOntopUI" then
+                        table.insert(ActiveUIElements[name], child)
+                    end
+                end
+                Notify("Executed: " .. name)
+            end
+        end)
+    else
+        warn("[AXIOM COMPILE FAILURE]: " .. tostring(err))
+        Notify("Compile failed: " .. name)
+    end
+end
+
+local function RunAutoLoadScripts()
+    if not SystemConfig.LuaAutoLoadScripts then return end
+    for name, enabled in pairs(SystemConfig.LuaAutoLoadScripts) do
+        if enabled == true then
+            local data = SystemConfig.SavedScripts[name] or SystemConfig.HiddenScripts[name]
+            if data and type(data.Code) == "string" then
+                FastTrackExecuteScript(name, data.Code)
+            end
+        end
+    end
+end
+
+local function GetScriptColor(name: string): Color3
+    local colName = SystemConfig.ScriptColors[name]
+    if colName and SCRIPT_COLOR_MAP[colName] then
+        if colName == "Rainbow" then
+            return Color3.fromHSV((os.clock() * 0.35) % 1, 0.85, 1)
+        end
+        return SCRIPT_COLOR_MAP[colName]
+    end
+    return Color3.fromRGB(45, 45, 45)
+end
+
+local function GetScriptColorName(name: string): string
+    return SystemConfig.ScriptColors[name] or "Original"
+end
+
+local function CycleScriptColor(name: string)
+    local current = SystemConfig.ScriptColors[name] or "Original"
+    local idx = 0
+    for i, c in ipairs(SCRIPT_COLOR_ORDER) do
+        if c == current then idx = i break end
+    end
+    idx = (idx % #SCRIPT_COLOR_ORDER) + 1
+    SystemConfig.ScriptColors[name] = SCRIPT_COLOR_ORDER[idx]
+    SaveConfigData()
+    return SystemConfig.ScriptColors[name]
+end
+
+-- Rainbow colour updater for list entries
+local rainbowEntryButtons = {} :: { [string]: TextButton }
+RunService.RenderStepped:Connect(function()
+    for name, btn in pairs(rainbowEntryButtons) do
+        if btn and btn.Parent and SystemConfig.ScriptColors[name] == "Rainbow" then
+            btn.BackgroundColor3 = Color3.fromHSV((os.clock() * 0.35) % 1, 0.85, 1)
+        end
+    end
+end)
+
+local detailHideArmed = false
+local detailHideToken = 0
+
+local function ResetDetailHideConfirm()
+    detailHideArmed = false
+    detailHideToken += 1
+    DetailHideBtn.Text = "HIDE SCRIPT"
+    DetailHideBtn.BackgroundColor3 = Color3.fromRGB(55, 52, 38)
+end
+
+local function OpenScriptDetail(name: string, code: string, source: string)
+    ResetDetailHideConfirm()
+    DetailContext.Name = name
+    DetailContext.Code = code
+    DetailContext.Source = source
+
+    DetailNameLabel.Text = "Name: " .. name
+    DetailCodeBox.Text = code
+    -- Force scroll canvas update so long scripts are fully scrollable
+    task.defer(function()
+        if DetailCodeBox and DetailCodeScroll then
+            local textHeight = DetailCodeBox.TextBounds.Y + 16
+            DetailCodeBox.Size = UDim2.new(1, -8, 0, math.max(textHeight, 105))
+            DetailCodeScroll.CanvasSize = UDim2.new(0, 0, 0, math.max(textHeight + 8, 115))
+        end
+    end)
+
+    local isPinned = SystemConfig.PinnedScripts and SystemConfig.PinnedScripts[name] == true
+    DetailPinBtn.Text = isPinned and "📌 PIN: ON" or "📌 PIN: OFF"
+    DetailPinBtn.BackgroundColor3 = isPinned and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+
+    -- Visibility of actions based on source
+    if source == "scripts" then
+        DetailHideBtn.Visible = true
+        DetailHideBtn.Text = "HIDE SCRIPT"
+        DetailDeleteBtn.Visible = true
+        DetailDeleteBtn.Text = "DELETE → RECENTLY DELETED"
+        DetailRestoreBtn.Visible = false
+        DetailPermDeleteBtn.Visible = false
+        DetailPinBtn.Visible = true
+        DetailExecuteBtn.Visible = true
+        DetailSaveCodeBtn.Visible = true
+    elseif source == "hidden" then
+        DetailHideBtn.Visible = false
+        DetailDeleteBtn.Visible = true
+        DetailDeleteBtn.Text = "DELETE → RECENTLY DELETED"
+        DetailRestoreBtn.Visible = true
+        DetailPermDeleteBtn.Visible = false
+        DetailPinBtn.Visible = true
+        DetailExecuteBtn.Visible = true
+        DetailSaveCodeBtn.Visible = false
+    else -- deleted
+        DetailHideBtn.Visible = false
+        DetailDeleteBtn.Visible = false
+        DetailRestoreBtn.Visible = true
+        DetailRestoreBtn.Text = "RESTORE TO SCRIPTS"
+        DetailPermDeleteBtn.Visible = true
+        DetailPinBtn.Visible = false
+        DetailExecuteBtn.Visible = true
+        DetailSaveCodeBtn.Visible = false
+    end
+
+    Page1Frame.Visible = false
+    Page2Frame.Visible = false
+    ScriptDetailFrame.Visible = true
+    NavBtn.Text = "←  SCRIPTS"
+end
+
+local function CloseScriptDetail()
+    ScriptDetailFrame.Visible = false
+    Page1Frame.Visible = true
+    Page2Frame.Visible = false
+    NavBtn.Text = "SETTINGS  →"
+end
+
+-- Detail button handlers
+DetailBackBtn.MouseButton1Click:Connect(function()
+    CloseScriptDetail()
+    RebuildScrollInventory()
+end)
+
+DetailSaveCodeBtn.MouseButton1Click:Connect(function()
+    if DetailContext.Source ~= "scripts" then return end
+    local edited = DetailCodeBox.Text
+    if type(edited) ~= "string" or edited == "" then return end
+    if SystemConfig.SavedScripts[DetailContext.Name] then
+        SystemConfig.SavedScripts[DetailContext.Name].Code = edited
+        DetailContext.Code = edited
+        SaveConfigData()
+        RebuildScrollInventory()
+        Notify("Updated code: " .. DetailContext.Name)
+    end
+end)
+
+DetailExecuteBtn.MouseButton1Click:Connect(function()
+    if DetailContext.Code and DetailContext.Code ~= "" then
+        FastTrackExecuteScript(DetailContext.Name, DetailContext.Code)
+    end
+end)
+
+DetailPinBtn.MouseButton1Click:Connect(function()
+    SystemConfig.PinnedScripts = SystemConfig.PinnedScripts or {}
+    if SystemConfig.PinnedScripts[DetailContext.Name] then
+        SystemConfig.PinnedScripts[DetailContext.Name] = nil
+        DetailPinBtn.Text = "📌 PIN: OFF"
+        DetailPinBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+        Notify("Unpinned: " .. DetailContext.Name)
+    else
+        SystemConfig.PinnedScripts[DetailContext.Name] = true
+        DetailPinBtn.Text = "📌 PIN: ON"
+        DetailPinBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+        Notify("Pinned: " .. DetailContext.Name)
+    end
+    SaveConfigData()
+end)
+
+DetailHideBtn.MouseButton1Click:Connect(function()
+    if DetailContext.Source ~= "scripts" then return end
+
+    if not detailHideArmed then
+        detailHideArmed = true
+        detailHideToken += 1
+        local thisToken = detailHideToken
+        DetailHideBtn.Text = "CONFIRM?"
+        DetailHideBtn.BackgroundColor3 = Color3.fromRGB(95, 65, 30)
+        task.delay(2.5, function()
+            if DetailHideBtn.Parent and detailHideArmed and detailHideToken == thisToken then
+                ResetDetailHideConfirm()
+            end
+        end)
+        return
+    end
+
+    ResetDetailHideConfirm()
+    SystemConfig.HiddenScripts[DetailContext.Name] = { Code = DetailContext.Code }
+    SystemConfig.SavedScripts[DetailContext.Name] = nil
+    SaveConfigData()
+    Notify("Hidden: " .. DetailContext.Name)
+    CloseScriptDetail()
+    RebuildScrollInventory()
+end)
+
+DetailDeleteBtn.MouseButton1Click:Connect(function()
+    SystemConfig.RecentlyDeletedScripts = SystemConfig.RecentlyDeletedScripts or {}
+    SystemConfig.RecentlyDeletedScripts[DetailContext.Name] = {
+        Code = DetailContext.Code,
+        DeletedAt = os.time(),
+    }
+
+    if DetailContext.Source == "scripts" then
+        SystemConfig.SavedScripts[DetailContext.Name] = nil
+    elseif DetailContext.Source == "hidden" then
+        SystemConfig.HiddenScripts[DetailContext.Name] = nil
+    end
+    if SystemConfig.LuaAutoLoadScripts then
+        SystemConfig.LuaAutoLoadScripts[DetailContext.Name] = nil
+    end
+    if SystemConfig.PinnedScripts then
+        SystemConfig.PinnedScripts[DetailContext.Name] = nil
+    end
+    SaveConfigData()
+    Notify("Moved to Recently Deleted: " .. DetailContext.Name)
+    CloseScriptDetail()
+    RebuildScrollInventory()
+end)
+
+DetailRestoreBtn.MouseButton1Click:Connect(function()
+    if not SystemConfig.SavedScripts[DetailContext.Name] then
+        local savedCount = 0
+        for _ in pairs(SystemConfig.SavedScripts) do savedCount += 1 end
+        if savedCount >= 15 then Notify("Maximum of 15 saved scripts reached") return end
+    end
+    SystemConfig.SavedScripts[DetailContext.Name] = { Code = DetailContext.Code }
+    if DetailContext.Source == "hidden" then
+        SystemConfig.HiddenScripts[DetailContext.Name] = nil
+    elseif DetailContext.Source == "deleted" then
+        SystemConfig.RecentlyDeletedScripts[DetailContext.Name] = nil
+    end
+    SaveConfigData()
+    Notify("Restored: " .. DetailContext.Name)
+    CloseScriptDetail()
+    RebuildScrollInventory()
+end)
+
+DetailPermDeleteBtn.MouseButton1Click:Connect(function()
+    SystemConfig.RecentlyDeletedScripts[DetailContext.Name] = nil
+    if SystemConfig.ScriptColors then
+        SystemConfig.ScriptColors[DetailContext.Name] = nil
+    end
+    if SystemConfig.PinnedScripts then
+        SystemConfig.PinnedScripts[DetailContext.Name] = nil
+    end
+    if SystemConfig.LuaAutoLoadScripts then
+        SystemConfig.LuaAutoLoadScripts[DetailContext.Name] = nil
+    end
+    PureCleanupScript(DetailContext.Name)
+    SaveConfigData()
+    Notify("Permanently deleted: " .. DetailContext.Name)
+    CloseScriptDetail()
+    RebuildScrollInventory()
+end)
+
+-- Quick actions opened by long-pressing a script's grey name button.
+local activeScriptQuickMenu: Frame? = nil
+
+local function OpenScriptQuickMenu(name: string, code: string, anchorButton: TextButton)
+    if activeScriptQuickMenu then
+        activeScriptQuickMenu:Destroy()
+        activeScriptQuickMenu = nil
+    end
+
+    local menu = Instance.new("Frame")
+    menu.Name = "ScriptQuickActions"
+    menu.Size = UDim2.fromOffset(146, 74)
+    menu.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    menu.BorderSizePixel = 0
+    menu.ZIndex = 1100
+    menu.Parent = MainFrame
+    Instance.new("UICorner", menu).CornerRadius = UDim.new(0, 7)
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(85, 85, 85)
+    stroke.Thickness = 1
+    stroke.Parent = menu
+
+    local anchor = anchorButton.AbsolutePosition - MainFrame.AbsolutePosition
+    local maxX = math.max(8, MainFrame.AbsoluteSize.X - menu.Size.X.Offset - 8)
+    local maxY = math.max(8, MainFrame.AbsoluteSize.Y - menu.Size.Y.Offset - 8)
+    menu.Position = UDim2.fromOffset(
+        math.clamp(anchor.X, 8, maxX),
+        math.clamp(anchor.Y + anchorButton.AbsoluteSize.Y + 5, 8, maxY)
+    )
+    activeScriptQuickMenu = menu
+
+    local outsideInputConnection: RBXScriptConnection? = nil
+
+    local function closeMenu()
+        if outsideInputConnection then
+            outsideInputConnection:Disconnect()
+            outsideInputConnection = nil
+        end
+        if menu and menu.Parent then menu:Destroy() end
+        if activeScriptQuickMenu == menu then activeScriptQuickMenu = nil end
+    end
+
+    local header = Instance.new("TextLabel")
+    header.Size = UDim2.new(1, -31, 0, 18)
+    header.Position = UDim2.fromOffset(6, 2)
+    header.BackgroundTransparency = 1
+    header.Text = name
+    header.TextColor3 = Color3.fromRGB(185, 185, 185)
+    header.Font = Enum.Font.GothamBold
+    header.TextSize = 8
+    header.TextTruncate = Enum.TextTruncate.AtEnd
+    header.TextXAlignment = Enum.TextXAlignment.Left
+    header.ZIndex = 1101
+    header.Parent = menu
+
+    local cancelButton = Instance.new("TextButton")
+    cancelButton.Size = UDim2.fromOffset(18, 18)
+    cancelButton.Position = UDim2.new(1, -21, 0, 2)
+    cancelButton.BackgroundColor3 = Color3.fromRGB(65, 45, 45)
+    cancelButton.TextColor3 = Color3.fromRGB(245, 220, 220)
+    cancelButton.Text = "X"
+    cancelButton.Font = Enum.Font.GothamBold
+    cancelButton.TextSize = 9
+    cancelButton.ZIndex = 1102
+    cancelButton.Parent = menu
+    Instance.new("UICorner", cancelButton).CornerRadius = UDim.new(0, 4)
+    cancelButton.MouseButton1Click:Connect(closeMenu)
+
+    local function addOption(label: string, order: number, color: Color3, callback: () -> ())
+        local button = Instance.new("TextButton")
+        button.Size = UDim2.new(1, -12, 0, 19)
+        button.Position = UDim2.fromOffset(6, 22 + (order - 1) * 22)
+        button.BackgroundColor3 = color
+        button.TextColor3 = Color3.fromRGB(240, 240, 240)
+        button.Text = label
+        button.Font = Enum.Font.GothamBold
+        button.TextSize = 8
+        button.ZIndex = 1101
+        button.Parent = menu
+        Instance.new("UICorner", button).CornerRadius = UDim.new(0, 4)
+        button.MouseButton1Click:Connect(function()
+            closeMenu()
+            callback()
+        end)
+    end
+
+    addOption("HIDE SCRIPT", 1, Color3.fromRGB(75, 62, 38), function()
+        SystemConfig.HiddenScripts[name] = { Code = code }
+        SystemConfig.SavedScripts[name] = nil
+        SaveConfigData()
+        RebuildScrollInventory()
+        Notify("Hidden: " .. name)
+    end)
+
+    addOption("DELETE SCRIPT", 2, Color3.fromRGB(85, 42, 42), function()
+        SystemConfig.RecentlyDeletedScripts = SystemConfig.RecentlyDeletedScripts or {}
+        SystemConfig.RecentlyDeletedScripts[name] = {
+            Code = code,
+            DeletedAt = os.time(),
+        }
+        SystemConfig.SavedScripts[name] = nil
+        if SystemConfig.LuaAutoLoadScripts then
+            SystemConfig.LuaAutoLoadScripts[name] = nil
+        end
+        if SystemConfig.PinnedScripts then
+            SystemConfig.PinnedScripts[name] = nil
+        end
+        SaveConfigData()
+        RebuildScrollInventory()
+        Notify("Moved to Recently Deleted: " .. name)
+    end)
+
+    -- Any tap/click outside the popup cancels it without running an action.
+    outsideInputConnection = UserInputService.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+
+        local point = input.Position
+        local pos = menu.AbsolutePosition
+        local size = menu.AbsoluteSize
+        local insideMenu = point.X >= pos.X and point.X <= pos.X + size.X
+            and point.Y >= pos.Y and point.Y <= pos.Y + size.Y
+
+        if not insideMenu then
+            closeMenu()
+        end
+    end)
+
+    menu.Destroying:Connect(function()
+        if outsideInputConnection then
+            outsideInputConnection:Disconnect()
+            outsideInputConnection = nil
+        end
+        if activeScriptQuickMenu == menu then activeScriptQuickMenu = nil end
+    end)
+end
+
+-- ================= BUNDLE SETTINGS LIST =================
+RebuildBundleSettingsPage = function()
+    for _, child in ipairs(BundlesSettingsPage:GetChildren()) do
+        if child:IsA("Frame") or child:IsA("TextButton") or child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+    local names = {}
+    for bundleName in pairs(SystemConfig.ScriptBundles) do table.insert(names, bundleName) end
+    table.sort(names, function(a, b) return string.lower(a) < string.lower(b) end)
+    local heading = Instance.new("TextLabel")
+    heading.Size = UDim2.new(1, 0, 0, 24)
+    heading.BackgroundTransparency = 1
+    heading.Text = "SAVED BUNDLES (" .. #names .. ")"
+    heading.TextColor3 = Color3.fromRGB(220, 220, 220)
+    heading.Font = Enum.Font.GothamBold
+    heading.TextSize = 12
+    heading.TextXAlignment = Enum.TextXAlignment.Left
+    heading.LayoutOrder = 1
+    heading.ZIndex = 1003
+    heading.Parent = BundlesSettingsPage
+    for index, bundleName in ipairs(names) do
+        local row = Instance.new("Frame")
+        row.Name = "BundleSettings_" .. bundleName
+        row.Size = UDim2.new(1, 0, 0, 30)
+        row.BackgroundTransparency = 1
+        row.LayoutOrder = index + 1
+        row.ZIndex = 1003
+        row.Parent = BundlesSettingsPage
+        local view = Instance.new("TextButton")
+        view.Size = UDim2.new(1, -36, 1, 0)
+        view.BackgroundColor3 = Color3.fromRGB(65, 65, 65)
+        view.TextColor3 = Color3.fromRGB(235, 235, 235)
+        view.Text = "VIEW  |  " .. bundleName
+        view.Font = Enum.Font.GothamBold
+        view.TextSize = 10
+        view.TextTruncate = Enum.TextTruncate.AtEnd
+        view.ZIndex = 1004
+        view.Parent = row
+        Instance.new("UICorner", view).CornerRadius = UDim.new(0, 4)
+        view.MouseButton1Click:Connect(function()
+            CurrentView = "bundle"
+            CurrentBundleName = bundleName
+            for _, featurePage in ipairs(FeaturePages) do featurePage.Visible = false end
+            CurrentFeaturePage = nil
+            Page2Frame.Visible = false
+            ScriptDetailFrame.Visible = false
+            Page1Frame.Visible = true
+            NavBtn.Text = "SETTINGS  →"
+            RebuildScrollInventory()
+        end)
+        local delete = Instance.new("TextButton")
+        delete.Size = UDim2.new(0, 30, 1, 0)
+        delete.Position = UDim2.new(1, -30, 0, 0)
+        delete.BackgroundColor3 = Color3.fromRGB(100, 38, 38)
+        delete.TextColor3 = Color3.fromRGB(255, 235, 235)
+        delete.Text = "X"
+        delete.Font = Enum.Font.GothamBold
+        delete.TextSize = 11
+        delete.ZIndex = 1004
+        delete.Parent = row
+        Instance.new("UICorner", delete).CornerRadius = UDim.new(0, 4)
+        delete.MouseButton1Click:Connect(function()
+            SystemConfig.ScriptBundles[bundleName] = nil
+            if CurrentBundleName == bundleName then
+                CurrentBundleName = ""
+                CurrentView = "scripts"
+            end
+            SaveConfigData()
+            RebuildBundleSettingsPage()
+            RebuildScrollInventory()
+            Notify("Deleted bundle: " .. bundleName)
+        end)
+    end
+end
+
+-- ================= SCRIPT BUNDLES =================
+local function OpenBundleCreator()
+    local existing = MainFrame:FindFirstChild("BundleCreator")
+    if existing then existing:Destroy() end
+    local panel = Instance.new("Frame")
+    panel.Name = "BundleCreator"
+    panel.Size = UDim2.new(1, -24, 1, -30)
+    panel.Position = UDim2.fromOffset(12, 12)
+    panel.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    panel.BorderSizePixel = 0
+    panel.ZIndex = 1200
+    panel.Parent = MainFrame
+    Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 7)
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -12, 0, 22)
+    title.Position = UDim2.fromOffset(6, 4)
+    title.BackgroundTransparency = 1
+    title.Text = "CREATE SCRIPT BUNDLE"
+    title.TextColor3 = Color3.fromRGB(235, 235, 235)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 11
+    title.ZIndex = 1201
+    title.Parent = panel
+    local nameBox = Instance.new("TextBox")
+    nameBox.Size = UDim2.new(1, -12, 0, 26)
+    nameBox.Position = UDim2.fromOffset(6, 29)
+    nameBox.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    nameBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameBox.PlaceholderText = "Bundle name..."
+    nameBox.Text = ""
+    nameBox.ClearTextOnFocus = false
+    nameBox.Font = Enum.Font.Gotham
+    nameBox.TextSize = 11
+    nameBox.ZIndex = 1201
+    nameBox.Parent = panel
+    Instance.new("UICorner", nameBox).CornerRadius = UDim.new(0, 4)
+    local choices = Instance.new("ScrollingFrame")
+    choices.Size = UDim2.new(1, -12, 1, -99)
+    choices.Position = UDim2.fromOffset(6, 60)
+    choices.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+    choices.BorderSizePixel = 0
+    choices.ScrollBarThickness = 4
+    choices.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    choices.CanvasSize = UDim2.new()
+    choices.ZIndex = 1201
+    choices.Parent = panel
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 3)
+    layout.Parent = choices
+    local selected = {}
+    local scriptNames = {}
+    for scriptName in pairs(SystemConfig.SavedScripts) do table.insert(scriptNames, scriptName) end
+    table.sort(scriptNames, function(a,b) return string.lower(a) < string.lower(b) end)
+    for _, scriptName in ipairs(scriptNames) do
+        local choice = Instance.new("TextButton")
+        choice.Size = UDim2.new(1, -6, 0, 25)
+        choice.BackgroundColor3 = Color3.fromRGB(42, 42, 42)
+        choice.TextColor3 = Color3.fromRGB(230, 230, 230)
+        choice.Text = "[ ]  " .. scriptName
+        choice.Font = Enum.Font.Gotham
+        choice.TextSize = 10
+        choice.TextXAlignment = Enum.TextXAlignment.Left
+        choice.ZIndex = 1202
+        choice.Parent = choices
+        Instance.new("UICorner", choice).CornerRadius = UDim.new(0, 3)
+        choice.MouseButton1Click:Connect(function()
+            selected[scriptName] = not selected[scriptName]
+            choice.Text = (selected[scriptName] and "[✓]  " or "[ ]  ") .. scriptName
+            choice.BackgroundColor3 = selected[scriptName] and Color3.fromRGB(70,70,70) or Color3.fromRGB(42,42,42)
+        end)
+    end
+    local create = Instance.new("TextButton")
+    create.Size = UDim2.new(0.58, -8, 0, 26)
+    create.Position = UDim2.new(0, 6, 1, -32)
+    create.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    create.TextColor3 = Color3.fromRGB(245, 245, 245)
+    create.Text = "CREATE"
+    create.Font = Enum.Font.GothamBold
+    create.TextSize = 10
+    create.ZIndex = 1202
+    create.Parent = panel
+    Instance.new("UICorner", create).CornerRadius = UDim.new(0, 4)
+    local cancel = Instance.new("TextButton")
+    cancel.Size = UDim2.new(0.42, -8, 0, 26)
+    cancel.Position = UDim2.new(0.58, 2, 1, -32)
+    cancel.BackgroundColor3 = Color3.fromRGB(75, 45, 45)
+    cancel.TextColor3 = Color3.fromRGB(245, 230, 230)
+    cancel.Text = "CANCEL"
+    cancel.Font = Enum.Font.GothamBold
+    cancel.TextSize = 10
+    cancel.ZIndex = 1202
+    cancel.Parent = panel
+    Instance.new("UICorner", cancel).CornerRadius = UDim.new(0, 4)
+    cancel.MouseButton1Click:Connect(function() panel:Destroy() end)
+    create.MouseButton1Click:Connect(function()
+        local bundleName = nameBox.Text:match("^%s*(.-)%s*$")
+        if not bundleName or bundleName == "" then return end
+        local refs, seen = {}, {}
+        for scriptName, isSelected in pairs(selected) do
+            if isSelected and SystemConfig.SavedScripts[scriptName] and not seen[scriptName] then
+                seen[scriptName] = true
+                table.insert(refs, scriptName)
+            end
+        end
+        if #refs == 0 then return end
+        if SystemConfig.ScriptBundles[bundleName] then return end
+        table.sort(refs, function(a,b) return string.lower(a) < string.lower(b) end)
+        SystemConfig.ScriptBundles[bundleName] = { Scripts = refs }
+        SaveConfigData()
+        panel:Destroy()
+        RebuildScrollInventory()
+        if RebuildBundleSettingsPage then RebuildBundleSettingsPage() end
+    end)
+end
+
+CreateBundleBtn.MouseButton1Click:Connect(OpenBundleCreator)
+Page1Frame:GetPropertyChangedSignal("Visible"):Connect(function()
+    CreateBundleBtn.Visible = MainFrame.Visible and Page1Frame.Visible and CurrentView == "scripts"
+end)
+MainFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+    CreateBundleBtn.Visible = MainFrame.Visible and Page1Frame.Visible and CurrentView == "scripts"
+end)
+
+-- ================= REBUILD INVENTORY =================
+function RebuildScrollInventory()
+    table.clear(rainbowEntryButtons)
+
+    for _, child in ipairs(ScrollList:GetChildren()) do
+        if child:IsA("Frame") then child:Destroy() end
+    end
+
+    local sourceScripts
+    local viewLabel = ""
+    if CurrentView == "hidden" then
+        sourceScripts = SystemConfig.HiddenScripts
+        viewLabel = "HIDDEN"
+    elseif CurrentView == "deleted" then
+        sourceScripts = SystemConfig.RecentlyDeletedScripts
+        viewLabel = "RECENTLY DELETED"
+    elseif CurrentView == "bundle" then
+        sourceScripts = {}
+        viewLabel = "BUNDLE: " .. CurrentBundleName
+    else
+        sourceScripts = SystemConfig.SavedScripts
+        viewLabel = "SCRIPTS"
+    end
+    CreateBundleBtn.Visible = CurrentView == "scripts" and MainFrame.Visible
+
+    local hiddenCount = 0
+    for _ in pairs(SystemConfig.HiddenScripts) do hiddenCount += 1 end
+    local deletedCount = 0
+    for _ in pairs(SystemConfig.RecentlyDeletedScripts) do deletedCount += 1 end
+
+    HiddenScriptsSettingBtn.Text = "HIDDEN SCRIPTS (" .. hiddenCount .. ")  →"
+    RecentlyDeletedBtn.Text = "RECENTLY DELETED (" .. deletedCount .. ")  →"
+
+    if CurrentView ~= "scripts" then
+        ViewHeaderBtn.Visible = true
+        ViewHeaderBtn.Text = "← BACK TO SCRIPTS  |  " .. viewLabel .. " (" .. (function()
+            local c = 0
+            for _ in pairs(sourceScripts) do c += 1 end
+            return c
+        end)() .. ")"
+    else
+        ViewHeaderBtn.Visible = false
+    end
+
+    local query = string.lower(SearchBox.Text or "")
+
+    -- Collect + sort (pinned first for main view)
+    local names = {}
+    for name in pairs(sourceScripts) do
+        if query == "" or string.find(string.lower(name), query, 1, true) then
+            table.insert(names, name)
+        end
+    end
+
+    table.sort(names, function(a, b)
+        if CurrentView == "scripts" then
+            local pa = SystemConfig.PinnedScripts[a] == true
+            local pb = SystemConfig.PinnedScripts[b] == true
+            if pa ~= pb then return pa end
+        end
+        return string.lower(a) < string.lower(b)
+    end)
+
+    if CurrentView == "bundle" then
+        local bundle = SystemConfig.ScriptBundles[CurrentBundleName]
+        local order = 1
+        for _, scriptName in ipairs(bundle and bundle.Scripts or {}) do
+            local scriptData = SystemConfig.SavedScripts[scriptName]
+            if scriptData and type(scriptData.Code) == "string" then
+                local row = Instance.new("Frame")
+                row.Size = UDim2.new(1, -8, 0, 28)
+                row.BackgroundTransparency = 1
+                row.LayoutOrder = order
+                row.ZIndex = 1004
+                row.Parent = ScrollList
+                local run = Instance.new("TextButton")
+                run.Size = UDim2.new(1, -66, 1, 0)
+                run.BackgroundColor3 = Color3.fromRGB(65, 65, 65)
+                run.TextColor3 = Color3.fromRGB(235,235,235)
+                run.Text = scriptName
+                run.Font = Enum.Font.Gotham
+                run.TextSize = 10
+                run.TextTruncate = Enum.TextTruncate.AtEnd
+                run.ZIndex = 1005
+                run.Parent = row
+                Instance.new("UICorner", run).CornerRadius = UDim.new(0,4)
+                run.MouseButton1Click:Connect(function()
+                    run.BackgroundColor3 = Color3.fromRGB(85, 85, 85)
+                    task.delay(0.12, function()
+                        if run and run.Parent then run.BackgroundColor3 = Color3.fromRGB(65, 65, 65) end
+                    end)
+                    FastTrackExecuteScript(scriptName, scriptData.Code)
+                end)
+                local auto = Instance.new("TextButton")
+                auto.Size = UDim2.new(0, 28, 1, 0)
+                auto.Position = UDim2.new(1, -62, 0, 0)
+                auto.BackgroundColor3 = SystemConfig.LuaAutoLoadScripts and SystemConfig.LuaAutoLoadScripts[scriptName] and Color3.fromRGB(70, 90, 70) or Color3.fromRGB(48, 48, 48)
+                auto.TextColor3 = Color3.fromRGB(235,235,235)
+                auto.Text = SystemConfig.LuaAutoLoadScripts and SystemConfig.LuaAutoLoadScripts[scriptName] and "A●" or "A"
+                auto.Font = Enum.Font.GothamBold
+                auto.TextSize = 9
+                auto.ZIndex = 1005
+                auto.Parent = row
+                Instance.new("UICorner", auto).CornerRadius = UDim.new(0,4)
+                auto.MouseButton1Click:Connect(function()
+                    SystemConfig.LuaAutoLoadScripts = SystemConfig.LuaAutoLoadScripts or {}
+                    if SystemConfig.LuaAutoLoadScripts[scriptName] then
+                        SystemConfig.LuaAutoLoadScripts[scriptName] = nil
+                    else
+                        SystemConfig.LuaAutoLoadScripts[scriptName] = true
+                    end
+                    SaveConfigData()
+                    RebuildScrollInventory()
+                end)
+                local remove = Instance.new("TextButton")
+                remove.Size = UDim2.new(0, 28, 1, 0)
+                remove.Position = UDim2.new(1, -30, 0, 0)
+                remove.BackgroundColor3 = Color3.fromRGB(100, 38, 38)
+                remove.TextColor3 = Color3.fromRGB(255,235,235)
+                remove.Text = "X"
+                remove.Font = Enum.Font.GothamBold
+                remove.TextSize = 10
+                remove.ZIndex = 1005
+                remove.Parent = row
+                Instance.new("UICorner", remove).CornerRadius = UDim.new(0,4)
+                remove.MouseButton1Click:Connect(function()
+                    local current = SystemConfig.ScriptBundles[CurrentBundleName]
+                    if current then
+                        for i = #current.Scripts, 1, -1 do
+                            if current.Scripts[i] == scriptName then table.remove(current.Scripts, i) end
+                        end
+                        SaveConfigData()
+                        RebuildScrollInventory()
+                    end
+                end)
+                order += 1
+            end
+        end
+        ScrollList.CanvasSize = UDim2.new(0, 0, 0, GridListLayout.AbsoluteContentSize.Y + 4)
+        return
+    end
+
+    for index, name in ipairs(names) do
+        local data = sourceScripts[name]
+        if not data or type(data.Code) ~= "string" then continue end
+
+        local entryFrame = Instance.new("Frame")
+        entryFrame.Name = "ScriptEntry_" .. name
+        entryFrame.Size = UDim2.new(1, -8, 0, 28)
+        entryFrame.BackgroundTransparency = 1
+        entryFrame.ZIndex = 1004
+        entryFrame.LayoutOrder = index + 1000
+        entryFrame.Parent = ScrollList
+
+        local function makeAction(text, width, x, color, textColor)
+            local button = Instance.new("TextButton")
+            button.Size = UDim2.new(width, -2, 1, 0)
+            button.Position = UDim2.new(x, 0, 0, 0)
+            button.BackgroundColor3 = color
+            button.TextColor3 = textColor or Color3.fromRGB(225, 225, 225)
+            button.Text = text
+            button.Font = Enum.Font.GothamBold
+            button.TextSize = 11
+            button.TextTruncate = Enum.TextTruncate.AtEnd
+            button.ZIndex = 1005
+            button.Parent = entryFrame
+            Instance.new("UICorner", button).CornerRadius = UDim.new(0, 4)
+            return button
+        end
+
+        local baseColor = GetScriptColor(name)
+        local isPinned = SystemConfig.PinnedScripts[name] == true
+        -- Simple pin logo (not a realistic pin) beside the script name when pinned
+        local displayName = (isPinned and "📌 " or "") .. name
+
+        -- Original toggle style: darker = off, lighter = on/press feedback
+        local GREY_OFF = Color3.fromRGB(45, 45, 45)
+        local GREY_ON  = Color3.fromRGB(70, 70, 70)
+
+        if CurrentView == "scripts" then
+            -- Script Name | A | Pencil (hide is available in pencil details)
+            local runAction = makeAction(displayName, 0.64, 0, GREY_OFF)
+
+            local isAuto = SystemConfig.LuaAutoLoadScripts and SystemConfig.LuaAutoLoadScripts[name] == true
+            local autoAction = makeAction(isAuto and "A●" or "A", 0.17, 0.64,
+                isAuto and GREY_ON or GREY_OFF)
+
+            local pencilAction = makeAction("✏", 0.19, 0.81, Color3.fromRGB(52, 52, 52))
+
+            local pressToken = 0
+            local longPressTriggered = false
+            local suppressNextRunClick = false
+
+            runAction.InputBegan:Connect(function(input)
+                if input.UserInputType ~= Enum.UserInputType.MouseButton1
+                    and input.UserInputType ~= Enum.UserInputType.Touch then
+                    return
+                end
+
+                pressToken += 1
+                local thisToken = pressToken
+                longPressTriggered = false
+
+                task.delay(0.55, function()
+                    if thisToken ~= pressToken or not runAction.Parent then return end
+                    longPressTriggered = true
+                    suppressNextRunClick = true
+                    OpenScriptQuickMenu(name, data.Code, runAction)
+                end)
+            end)
+
+            runAction.InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1
+                    or input.UserInputType == Enum.UserInputType.Touch then
+                    pressToken += 1
+                end
+            end)
+
+            runAction.MouseButton1Click:Connect(function()
+                if suppressNextRunClick or longPressTriggered then
+                    suppressNextRunClick = false
+                    longPressTriggered = false
+                    return
+                end
+
+                runAction.BackgroundColor3 = GREY_ON
+                task.delay(0.12, function()
+                    if runAction and runAction.Parent then
+                        runAction.BackgroundColor3 = GREY_OFF
+                    end
+                end)
+                FastTrackExecuteScript(name, data.Code)
+            end)
+
+            autoAction.MouseButton1Click:Connect(function()
+                SystemConfig.LuaAutoLoadScripts = SystemConfig.LuaAutoLoadScripts or {}
+                if SystemConfig.LuaAutoLoadScripts[name] then
+                    SystemConfig.LuaAutoLoadScripts[name] = nil
+                else
+                    SystemConfig.LuaAutoLoadScripts[name] = true
+                end
+                SaveConfigData()
+                RebuildScrollInventory()
+            end)
+
+            pencilAction.MouseButton1Click:Connect(function()
+                OpenScriptDetail(name, data.Code, "scripts")
+            end)
+
+        elseif CurrentView == "hidden" then
+            -- Name | A | Pencil | Restore
+            local runAction = makeAction(displayName, 0.40, 0, GREY_OFF)
+
+            local isAuto = SystemConfig.LuaAutoLoadScripts and SystemConfig.LuaAutoLoadScripts[name] == true
+            local autoAction = makeAction(isAuto and "A●" or "A", 0.14, 0.40,
+                isAuto and GREY_ON or GREY_OFF)
+
+            local pencilAction = makeAction("✏", 0.16, 0.54, Color3.fromRGB(52, 52, 52))
+            local restoreAction = makeAction("RESTORE", 0.30, 0.70, Color3.fromRGB(48, 58, 68))
+
+            runAction.MouseButton1Click:Connect(function()
+                runAction.BackgroundColor3 = GREY_ON
+                task.delay(0.12, function()
+                    if runAction and runAction.Parent then
+                        runAction.BackgroundColor3 = GREY_OFF
+                    end
+                end)
+                FastTrackExecuteScript(name, data.Code)
+            end)
+            autoAction.MouseButton1Click:Connect(function()
+                SystemConfig.LuaAutoLoadScripts = SystemConfig.LuaAutoLoadScripts or {}
+                if SystemConfig.LuaAutoLoadScripts[name] then
+                    SystemConfig.LuaAutoLoadScripts[name] = nil
+                else
+                    SystemConfig.LuaAutoLoadScripts[name] = true
+                end
+                SaveConfigData()
+                RebuildScrollInventory()
+            end)
+            pencilAction.MouseButton1Click:Connect(function()
+                OpenScriptDetail(name, data.Code, "hidden")
+            end)
+            restoreAction.MouseButton1Click:Connect(function()
+                if not SystemConfig.SavedScripts[name] then
+                    local savedCount = 0
+                    for _ in pairs(SystemConfig.SavedScripts) do savedCount += 1 end
+                    if savedCount >= 15 then Notify("Maximum of 15 saved scripts reached") return end
+                end
+                SystemConfig.SavedScripts[name] = { Code = data.Code }
+                SystemConfig.HiddenScripts[name] = nil
+                SaveConfigData()
+                RebuildScrollInventory()
+                Notify("Restored: " .. name)
+            end)
+
+        else -- deleted
+            -- Name | Pencil | Restore | Permanent delete
+            local runAction = makeAction(displayName, 0.39, 0, GREY_OFF)
+            local pencilAction = makeAction("✏", 0.14, 0.39, Color3.fromRGB(52, 52, 52))
+            local restoreAction = makeAction("RESTORE", 0.29, 0.53, Color3.fromRGB(48, 58, 68))
+            local permanentDeleteAction = makeAction("X", 0.16, 0.83, Color3.fromRGB(100, 38, 38), Color3.fromRGB(255, 235, 235))
+
+            runAction.MouseButton1Click:Connect(function()
+                runAction.BackgroundColor3 = GREY_ON
+                task.delay(0.12, function()
+                    if runAction and runAction.Parent then
+                        runAction.BackgroundColor3 = GREY_OFF
+                    end
+                end)
+                FastTrackExecuteScript(name, data.Code)
+            end)
+            pencilAction.MouseButton1Click:Connect(function()
+                OpenScriptDetail(name, data.Code, "deleted")
+            end)
+            restoreAction.MouseButton1Click:Connect(function()
+                if not SystemConfig.SavedScripts[name] then
+                    local savedCount = 0
+                    for _ in pairs(SystemConfig.SavedScripts) do savedCount += 1 end
+                    if savedCount >= 15 then Notify("Maximum of 15 saved scripts reached") return end
+                end
+                SystemConfig.SavedScripts[name] = { Code = data.Code }
+                SystemConfig.RecentlyDeletedScripts[name] = nil
+                SaveConfigData()
+                RebuildScrollInventory()
+                Notify("Restored: " .. name)
+            end)
+            permanentDeleteAction.MouseButton1Click:Connect(function()
+                SystemConfig.RecentlyDeletedScripts[name] = nil
+                if SystemConfig.ScriptColors then
+                    SystemConfig.ScriptColors[name] = nil
+                end
+                if SystemConfig.PinnedScripts then
+                    SystemConfig.PinnedScripts[name] = nil
+                end
+                if SystemConfig.LuaAutoLoadScripts then
+                    SystemConfig.LuaAutoLoadScripts[name] = nil
+                end
+                PureCleanupScript(name)
+                SaveConfigData()
+                RebuildScrollInventory()
+                Notify("Permanently deleted: " .. name)
+            end)
+        end
+    end
+
+    if CurrentView == "scripts" then
+        local bundleNames = {}
+        for bundleName in pairs(SystemConfig.ScriptBundles) do
+            if query == "" or string.find(string.lower(bundleName), query, 1, true) then
+                table.insert(bundleNames, bundleName)
+            end
+        end
+        table.sort(bundleNames, function(a,b) return string.lower(a) < string.lower(b) end)
+        local order = 1
+        if #bundleNames > 4 then
+            local section = Instance.new("TextLabel")
+            section.Size = UDim2.new(1, -8, 0, 18)
+            section.BackgroundTransparency = 1
+            section.Text = "BUNDLES"
+            section.TextColor3 = Color3.fromRGB(175, 175, 175)
+            section.Font = Enum.Font.GothamBold
+            section.TextSize = 10
+            section.TextXAlignment = Enum.TextXAlignment.Left
+            section.LayoutOrder = order
+            section.ZIndex = 1004
+            section.Parent = ScrollList
+            order += 1
+        end
+        for _, bundleName in ipairs(bundleNames) do
+            local entry = Instance.new("Frame")
+            entry.Name = "BundleEntry_" .. bundleName
+            entry.Size = UDim2.new(1, -8, 0, 28)
+            entry.BackgroundTransparency = 1
+            entry.LayoutOrder = order
+            entry.ZIndex = 1004
+            entry.Parent = ScrollList
+            local view = Instance.new("TextButton")
+            view.Size = UDim2.new(1, -34, 1, 0)
+            view.BackgroundColor3 = Color3.fromRGB(65, 65, 65)
+            view.TextColor3 = Color3.fromRGB(235, 235, 235)
+            view.Text = "VIEW  |  " .. bundleName
+            view.Font = Enum.Font.GothamBold
+            view.TextSize = 10
+            view.TextTruncate = Enum.TextTruncate.AtEnd
+            view.ZIndex = 1005
+            view.Parent = entry
+            Instance.new("UICorner", view).CornerRadius = UDim.new(0,4)
+            local deleteBundle = Instance.new("TextButton")
+            deleteBundle.Size = UDim2.new(0, 30, 1, 0)
+            deleteBundle.Position = UDim2.new(1, -30, 0, 0)
+            deleteBundle.BackgroundColor3 = Color3.fromRGB(100, 38, 38)
+            deleteBundle.TextColor3 = Color3.fromRGB(255, 235, 235)
+            deleteBundle.Text = "X"
+            deleteBundle.Font = Enum.Font.GothamBold
+            deleteBundle.TextSize = 11
+            deleteBundle.ZIndex = 1005
+            deleteBundle.Parent = entry
+            Instance.new("UICorner", deleteBundle).CornerRadius = UDim.new(0,4)
+            deleteBundle.MouseButton1Click:Connect(function()
+                SystemConfig.ScriptBundles[bundleName] = nil
+                if CurrentBundleName == bundleName then
+                    CurrentBundleName = ""
+                    CurrentView = "scripts"
+                end
+                SaveConfigData()
+                RebuildScrollInventory()
+                if RebuildBundleSettingsPage then RebuildBundleSettingsPage() end
+            end)
+            local bundlePressToken = 0
+            local bundleLongPressed = false
+            local suppressBundleClick = false
+            view.InputBegan:Connect(function(input)
+                if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                bundlePressToken += 1
+                local token = bundlePressToken
+                bundleLongPressed = false
+                task.delay(0.6, function()
+                    if token ~= bundlePressToken or not view.Parent then return end
+                    bundleLongPressed = true
+                    suppressBundleClick = true
+                    local bundleRef = SystemConfig.ScriptBundles[bundleName]
+                    local edit = Instance.new("TextBox")
+                    edit.Size = UDim2.new(1,0,1,0)
+                    edit.BackgroundColor3 = Color3.fromRGB(45,45,45)
+                    edit.TextColor3 = Color3.fromRGB(255,255,255)
+                    edit.Text = bundleName
+                    edit.ClearTextOnFocus = false
+                    edit.Font = Enum.Font.Gotham
+                    edit.TextSize = 10
+                    edit.ZIndex = 1007
+                    edit.Parent = entry
+                    view.Visible = false
+                    edit:CaptureFocus()
+                    edit.FocusLost:Connect(function()
+                        local newName = edit.Text:match("^%s*(.-)%s*$")
+                        if newName and newName ~= "" and newName ~= bundleName and not SystemConfig.ScriptBundles[newName] then
+                            SystemConfig.ScriptBundles[newName] = bundleRef
+                            SystemConfig.ScriptBundles[bundleName] = nil
+                            if CurrentBundleName == bundleName then CurrentBundleName = newName end
+                            SaveConfigData()
+                        end
+                        RebuildScrollInventory()
+                    end)
+                end)
+            end)
+            view.InputEnded:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                    bundlePressToken += 1
+                end
+            end)
+            view.MouseButton1Click:Connect(function()
+                if suppressBundleClick or bundleLongPressed then
+                    suppressBundleClick = false
+                    bundleLongPressed = false
+                    return
+                end
+                CurrentBundleName = bundleName
+                CurrentView = "bundle"
+                RebuildScrollInventory()
+            end)
+            order += 1
+        end
+    end
+    ScrollList.CanvasSize = UDim2.new(0, 0, 0, GridListLayout.AbsoluteContentSize.Y + 4)
+end
+
+-- Expire deleted scripts after 24 hours, even if the loader stays open.
+task.spawn(function()
+    while task.wait(60) do
+        local now = os.time()
+        local removedAny = false
+        for name, data in pairs(SystemConfig.RecentlyDeletedScripts) do
+            local deletedAt = type(data) == "table" and tonumber(data.DeletedAt) or nil
+            if deletedAt and now - deletedAt >= 24 * 60 * 60 then
+                SystemConfig.RecentlyDeletedScripts[name] = nil
+                if SystemConfig.ScriptColors then SystemConfig.ScriptColors[name] = nil end
+                if SystemConfig.PinnedScripts then SystemConfig.PinnedScripts[name] = nil end
+                if SystemConfig.LuaAutoLoadScripts then SystemConfig.LuaAutoLoadScripts[name] = nil end
+                PureCleanupScript(name)
+                removedAny = true
+            end
+        end
+        if removedAny then
+            SaveConfigData()
+            RebuildScrollInventory()
+        end
+    end
+end)
+
+SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    RebuildScrollInventory()
+end)
+
+ViewHeaderBtn.MouseButton1Click:Connect(function()
+    CurrentView = "scripts"
+    CurrentBundleName = ""
+    ShowingHiddenScripts = false
+    RebuildScrollInventory()
+end)
+
+HiddenScriptsSettingBtn.MouseButton1Click:Connect(function()
+    CurrentView = "hidden"
+    ShowingHiddenScripts = true
+    Page2Frame.Visible = false
+    for _, featurePage in ipairs(FeaturePages) do featurePage.Visible = false end
+    CurrentFeaturePage = nil
+    ScriptDetailFrame.Visible = false
+    Page1Frame.Visible = true
+    NavBtn.Text = "SETTINGS  →"
+    RebuildScrollInventory()
+end)
+
+RecentlyDeletedBtn.MouseButton1Click:Connect(function()
+    CurrentView = "deleted"
+    ShowingHiddenScripts = false
+    Page2Frame.Visible = false
+    for _, featurePage in ipairs(FeaturePages) do featurePage.Visible = false end
+    CurrentFeaturePage = nil
+    ScriptDetailFrame.Visible = false
+    Page1Frame.Visible = true
+    NavBtn.Text = "SETTINGS  →"
+    RebuildScrollInventory()
+end)
+
+SaveBtn.MouseButton1Click:Connect(function()
+    local name = NameInput.Text
+    local code = CodeInput.Text
+    if name ~= "" and code ~= "" then
+        local existing = SystemConfig.SavedScripts[name] ~= nil
+        local count = 0
+        for _ in pairs(SystemConfig.SavedScripts) do count += 1 end
+        if not existing and count >= 15 then
+            Notify("Maximum of 15 saved scripts reached")
+            return
+        end
+        SystemConfig.SavedScripts[name] = { Code = code }
+        SaveConfigData()
+        RebuildScrollInventory()
+        NameInput.Text = ""
+        CodeInput.Text = ""
+        Notify("Saved: " .. name)
+    else
+        Notify("Name and script required")
+    end
+end)
+
+RebuildScrollInventory()
+
+-- Nav Logic
+NavBtn.MouseButton1Click:Connect(function()
+    if ScriptDetailFrame.Visible then
+        CloseScriptDetail()
+        return
+    end
+    if CurrentFeaturePage then
+        CurrentFeaturePage.Visible = false
+        CurrentFeaturePage = nil
+        Page2Frame.Visible = true
+        NavBtn.Text = "←  SCRIPTS"
+        return
+    end
+    if Page1Frame.Visible then
+        Page1Frame.Visible = false
+        CreateBundleBtn.Visible = false
+        Page2Frame.Visible = true
+        ScriptDetailFrame.Visible = false
+        NavBtn.Text = "←  SCRIPTS"
+    else
+        Page1Frame.Visible = true
+        CreateBundleBtn.Visible = MainFrame.Visible and CurrentView == "scripts"
+        Page2Frame.Visible = false
+        for _, featurePage in ipairs(FeaturePages) do featurePage.Visible = false end
+        CurrentFeaturePage = nil
+        ScriptDetailFrame.Visible = false
+        NavBtn.Text = "SETTINGS  →"
+    end
+end)
+
+CustomNameInput:GetPropertyChangedSignal("Text"):Connect(function()
+    local newName = CustomNameInput.Text
+    if #newName > 0 then
+        SystemConfig.CustomName = newName
+        label.Text = string.format('<font color="#d0d0d0">%s</font> | %d fps | %d ms | %s', SystemConfig.CustomName, 0, 0, os.date("%H:%M:%S"))
+    end
+end)
+
+CustomNameInput.FocusLost:Connect(function()
+    if #SystemConfig.CustomName > 0 then
+        SaveConfigData()
+    end
+end)
+
+ShineToggleBtn.MouseButton1Click:Connect(function()
+    SystemConfig.ShineEnabled = not SystemConfig.ShineEnabled
+    ShineToggleBtn.BackgroundColor3 = SystemConfig.ShineEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    ShineToggleBtn.Text = "TOP BAR SHINE: " .. (SystemConfig.ShineEnabled and "ON" or "OFF")
+    SaveConfigData()
+    Notify("Top Bar Shine: " .. (SystemConfig.ShineEnabled and "ON" or "OFF"))
+end)
+
+SavePosBtn.MouseButton1Click:Connect(function()
+    SystemConfig.SavedUIPosition = {
+        XScale = RootFrame.Position.X.Scale,
+        XOffset = RootFrame.Position.X.Offset,
+        YScale = RootFrame.Position.Y.Scale,
+        YOffset = RootFrame.Position.Y.Offset
+    }
+    SaveConfigData()
+    SavePosBtn.Text = "SAVED!"
+    Notify("UI position saved")
+    task.delay(1, function() if SavePosBtn and SavePosBtn.Parent then SavePosBtn.Text = "SAVE UI POSITION" end end)
+end)
+
+CrosshairTextInput:GetPropertyChangedSignal("Text"):Connect(function()
+    SystemConfig.CrosshairText = CrosshairTextInput.Text
+end)
+CrosshairTextInput.FocusLost:Connect(function()
+    SaveConfigData()
+end)
+
+CrosshairToggleBtn.MouseButton1Click:Connect(function()
+    SystemConfig.CrosshairEnabled = not SystemConfig.CrosshairEnabled
+    CrosshairToggleBtn.BackgroundColor3 = SystemConfig.CrosshairEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    CrosshairToggleBtn.Text = "CROSSHAIR: " .. (SystemConfig.CrosshairEnabled and "ON" or "OFF")
+    SaveConfigData()
+    Notify("Crosshair: " .. (SystemConfig.CrosshairEnabled and "ON" or "OFF"))
+end)
+
+TextToggleBtn.MouseButton1Click:Connect(function()
+    SystemConfig.CrosshairTextEnabled = not SystemConfig.CrosshairTextEnabled
+    TextToggleBtn.BackgroundColor3 = SystemConfig.CrosshairTextEnabled and Color3.fromRGB(70, 70, 70) or Color3.fromRGB(45, 45, 45)
+    TextToggleBtn.Text = "CROSSHAIR TEXT: " .. (SystemConfig.CrosshairTextEnabled and "ON" or "OFF")
+    SaveConfigData()
+    Notify("Crosshair Text: " .. (SystemConfig.CrosshairTextEnabled and "ON" or "OFF"))
+end)
+
+
+
+-- Dragging
+local dragging, dragStart, startPos, activeInput
+local dragMoved = false
+
+bar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragMoved = false
+        dragStart = input.Position
+        startPos = RootFrame.Position
+        activeInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not dragging then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input == activeInput then
+        local delta = input.Position - dragStart
+        if delta.Magnitude > 5 then dragMoved = true end
+        RootFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+        activeInput = nil
+    end
+end)
+
+bar.Activated:Connect(function()
+    if dragMoved then
+        dragMoved = false
+        return
+    end
+    local isVisible = not MainFrame.Visible
+    MainFrame.Visible = isVisible
+    CreateBundleBtn.Visible = isVisible and CurrentView == "scripts"
+    RootFrame.Size = isVisible and UDim2.fromOffset(320, 368) or UDim2.fromOffset(320, 30)
+end)
+
+local fps, frames, elapsed = 0, 0, 0
+RunService.RenderStepped:Connect(function(dt)
+    frames = frames + 1
+    elapsed = elapsed + dt
+    if elapsed >= 1 then
+        fps = math.floor(frames / elapsed + 0.5)
+        frames, elapsed = 0, 0
+    end
+end)
+
+task.spawn(function()
+    while gui.Parent do
+        local ping = 0
+        pcall(function() ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)
+        label.Text = string.format('<font color="#d0d0d0">%s</font> | %d fps | %d ms | %s', SystemConfig.CustomName, fps, ping, os.date("%H:%M:%S"))
+        task.wait(0.5)
+    end
+end)
+
+-- EAZZX RGB CROSSHAIR (adapted from the supplied eazzx Crosshair RGB file)
+local CrosshairGui = Instance.new("ScreenGui")
+CrosshairGui.Name = "AcidCrosshairTop"
+CrosshairGui.ResetOnSpawn = false
+CrosshairGui.IgnoreGuiInset = true
+CrosshairGui.DisplayOrder = 2147483647
+CrosshairGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local CrosshairTarget = game:GetService("CoreGui")
+if not CrosshairTarget then
+    CrosshairTarget = playerGui
+end
+CrosshairGui.Parent = CrosshairTarget
+
+-- Prevent the screen-centred crosshair/text from drawing over loader controls.
+CrosshairGui.Enabled = not MainFrame.Visible
+MainFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+    if CrosshairGui and CrosshairGui.Parent then
+        CrosshairGui.Enabled = not MainFrame.Visible
+    end
+end)
+
+local CenterContainer = Instance.new("Frame")
+CenterContainer.Name = "Centro"
+CenterContainer.Size = UDim2.fromOffset(0, 0)
+CenterContainer.Position = UDim2.fromScale(0.5, 0.5)
+CenterContainer.BackgroundTransparency = 1
+CenterContainer.ZIndex = 2147483647
+CenterContainer.Parent = CrosshairGui
+
+-- Original Acid-style crosshair geometry (the new Default mode).
+local AcidDefaultLines = {}
+for index = 1, 4 do
+    local bar = Instance.new("Frame")
+    bar.Name = "AcidDefaultBar_" .. index
+    bar.BorderSizePixel = 0
+    bar.AnchorPoint = Vector2.new(0.5, 0.5)
+    bar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    bar.ZIndex = 13
+    bar.Parent = CenterContainer
+    table.insert(AcidDefaultLines, bar)
+end
+
+local CROSSHAIR_CFG = {
+    WatermarkText = "eazzx.gg",
+    Length = 18,       -- only slightly smaller
+    Thick = 1,
+    Gap = 9,           -- only slightly tighter
+    RotSpd = 100,
+    PulseSpd = 3.5,
+    SizeRng = 7,       -- slightly softer pulse
+    GlowMult = 4
+}
+
+local GlowTransparencies = {0.66, 0.75, 0.84, 0.91, 0.97}
+local CrosshairDirections = {
+    Vector2.new(0, -1),
+    Vector2.new(0, 1),
+    Vector2.new(-1, 0),
+    Vector2.new(1, 0)
+}
+
+local CrosshairComponents = {}
+local CrosshairRng = Random.new()
+
+for index, direction in ipairs(CrosshairDirections) do
+    local horizontal = direction.X ~= 0
+
+    local outline = Instance.new("Frame")
+    outline.Name = "EazzxOutline_" .. index
+    outline.BorderSizePixel = 0
+    outline.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    outline.BackgroundTransparency = 0.5
+    outline.AnchorPoint = Vector2.new(0.5, 0.5)
+    outline.ZIndex = 10
+    outline.Parent = CenterContainer
+
+    local line = Instance.new("Frame")
+    line.Name = "EazzxLine_" .. index
+    line.BorderSizePixel = 0
+    line.AnchorPoint = Vector2.new(0.5, 0.5)
+    line.ZIndex = 11
+    line.Parent = CenterContainer
+
+    local glowLayers = {}
+    for layerIndex, transparency in ipairs(GlowTransparencies) do
+        local glow = Instance.new("Frame")
+        glow.Name = string.format("EazzxGlow_%d_%d", index, layerIndex)
+        glow.BorderSizePixel = 0
+        glow.AnchorPoint = Vector2.new(0.5, 0.5)
+        glow.BackgroundTransparency = transparency
+        glow.ZIndex = layerIndex
+        glow.Parent = CenterContainer
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(1, 0)
+        corner.Parent = glow
+
+        table.insert(glowLayers, glow)
+    end
+
+    -- Shard geometry: many fine slices form a smooth, pointed diamond.
+    -- Original glow frames and their rendering remain unchanged.
+    -- The original glow frames above are intentionally left untouched.
+    local shardCore = {}
+    local shardOutline = {}
+    for stripIndex = 1, 49 do
+        local coreStrip = Instance.new("Frame")
+        coreStrip.Name = string.format("EazzxShard_%d_%d", index, stripIndex)
+        coreStrip.BorderSizePixel = 0
+        coreStrip.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        coreStrip.AnchorPoint = Vector2.new(0.5, 0.5)
+        coreStrip.ZIndex = 11
+        coreStrip.Parent = CenterContainer
+        table.insert(shardCore, coreStrip)
+
+        local outlineStrip = Instance.new("Frame")
+        outlineStrip.Name = string.format("EazzxShardOutline_%d_%d", index, stripIndex)
+        outlineStrip.BorderSizePixel = 0
+        outlineStrip.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        outlineStrip.AnchorPoint = Vector2.new(0.5, 0.5)
+        outlineStrip.ZIndex = 10
+        outlineStrip.Parent = CenterContainer
+        table.insert(shardOutline, outlineStrip)
+    end
+
+    table.insert(CrosshairComponents, {
+        Line = line,
+        Outline = outline,
+        Glows = glowLayers,
+        ShardCore = shardCore,
+        ShardOutline = shardOutline,
+        Dir = direction,
+        IsHorizontal = horizontal
+    })
+end
+
+local CrosshairWatermark = Instance.new("TextLabel")
+CrosshairWatermark.Name = "eazzxCrosshairWatermark"
+CrosshairWatermark.Text = SystemConfig.CrosshairText or CROSSHAIR_CFG.WatermarkText
+CrosshairWatermark.Font = Enum.Font.Arcade
+CrosshairWatermark.TextSize = 16
+CrosshairWatermark.TextStrokeTransparency = 0.12
+CrosshairWatermark.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+CrosshairWatermark.Size = UDim2.fromOffset(140, 18)
+CrosshairWatermark.AnchorPoint = Vector2.new(0.5, 0)
+CrosshairWatermark.BackgroundTransparency = 1
+CrosshairWatermark.ZIndex = 12
+CrosshairWatermark.Visible = true
+
+local WatermarkStroke = Instance.new("UIStroke")
+WatermarkStroke.Thickness = 1
+WatermarkStroke.Color = Color3.fromRGB(0, 0, 0)
+WatermarkStroke.Transparency = 0.4
+WatermarkStroke.Enabled = SystemConfig.CrosshairTextOutlineEnabled == true
+WatermarkStroke.Parent = CrosshairWatermark
+
+-- Match Acid Loader's text-neon implementation: one transparent text layer
+-- with a UIStroke bloom, rather than multiple enlarged TextLabels.
+local function createWatermarkGlow()
+    local glowLabel = Instance.new("TextLabel")
+    glowLabel.Name = "eazzxCrosshairWordGlow"
+    glowLabel.Size = CrosshairWatermark.Size
+    glowLabel.AnchorPoint = CrosshairWatermark.AnchorPoint
+    glowLabel.Position = CrosshairWatermark.Position
+    glowLabel.BackgroundTransparency = 1
+    glowLabel.Text = CrosshairWatermark.Text
+    glowLabel.Font = CrosshairWatermark.Font
+    glowLabel.TextSize = CrosshairWatermark.TextSize
+    glowLabel.TextColor3 = CrosshairWatermark.TextColor3
+    glowLabel.TextTransparency = 1
+    glowLabel.TextXAlignment = CrosshairWatermark.TextXAlignment
+    glowLabel.TextYAlignment = CrosshairWatermark.TextYAlignment
+    glowLabel.ZIndex = CrosshairWatermark.ZIndex - 1
+    glowLabel.Parent = CrosshairGui
+
+    local glowStroke = Instance.new("UIStroke")
+    glowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+    glowStroke.Color = CrosshairWatermark.TextColor3
+    glowStroke.Thickness = 1.2
+    glowStroke.Transparency = 0.38
+    glowStroke.Enabled = SystemConfig.CrosshairTextGlowEnabled == true
+    glowStroke.Parent = glowLabel
+
+    return glowLabel, glowStroke
+end
+
+local WatermarkGlow, WatermarkGlowStroke = createWatermarkGlow()
+CrosshairWatermark.Parent = CrosshairGui
+
+local CrosshairTick = 100
+local CrosshairRotation = 0
+local CrosshairConnection
+CrosshairConnection = RunService.PreRender:Connect(function(dt)
+    if not CenterContainer or not CenterContainer.Parent then
+        if CrosshairConnection then
+            CrosshairConnection:Disconnect()
+        end
+        return
+    end
+
+    CrosshairWatermark.Visible = SystemConfig.CrosshairTextEnabled == true
+    WatermarkStroke.Enabled = SystemConfig.CrosshairTextOutlineEnabled == true
+
+    CrosshairTick += dt
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1, 1)
+    local sx = 0
+    local sy = 0
+    CenterContainer.Position = UDim2.fromScale(0.5 + sx, 0.5 + sy)
+
+    local pulse = math.sin(CrosshairTick * (SystemConfig.CrosshairPulseSpeed or CROSSHAIR_CFG.PulseSpd))
+    local dynamicLength = CROSSHAIR_CFG.Length + pulse * CROSSHAIR_CFG.SizeRng
+    local spinSpeed = SystemConfig.CrosshairSpinSpeed or CROSSHAIR_CFG.RotSpd
+    CrosshairRotation = (CrosshairRotation + spinSpeed * dt) % 360
+    CenterContainer.Rotation = CrosshairRotation
+
+    local mode = SystemConfig.CrosshairColorMode or "Pure White"
+    local amount = (math.sin(CrosshairTick * (SystemConfig.CrosshairPulseSpeed or CROSSHAIR_CFG.PulseSpd)) + 1) * 0.5
+    local currentColor
+
+    if mode == "Rainbow" then
+        currentColor = Color3.fromHSV((CrosshairTick * 0.5) % 1, 1, 1)
+    elseif mode == "Red and Black" then
+        currentColor = Color3.fromRGB(255, 0, 0):Lerp(Color3.fromRGB(0, 0, 0), 1 - amount)
+    elseif mode == "White and Black" then
+        currentColor = Color3.fromRGB(255, 255, 255):Lerp(Color3.fromRGB(0, 0, 0), 1 - amount)
+    else
+        currentColor = Color3.fromRGB(255, 255, 255)
+    end
+
+    local watermarkOffset = CROSSHAIR_CFG.Gap + CROSSHAIR_CFG.Length + CROSSHAIR_CFG.SizeRng
+    CrosshairWatermark.Text = SystemConfig.CrosshairText or CROSSHAIR_CFG.WatermarkText
+    CrosshairWatermark.TextColor3 = currentColor
+    CrosshairWatermark.TextStrokeColor3 = currentColor
+    CrosshairWatermark.Position = UDim2.new(0.5, 0, 0.5, watermarkOffset)
+
+    -- Acid Loader's exact neon behavior: a single UIStroke bloom
+    -- aligned behind the watermark and driven by the same live colour.
+    WatermarkGlow.Text = CrosshairWatermark.Text
+    WatermarkGlow.TextSize = CrosshairWatermark.TextSize
+    WatermarkGlow.TextColor3 = currentColor
+    WatermarkGlow.Position = CrosshairWatermark.Position
+    WatermarkGlow.Size = CrosshairWatermark.Size
+    WatermarkGlow.AnchorPoint = CrosshairWatermark.AnchorPoint
+    WatermarkGlow.Font = CrosshairWatermark.Font
+    WatermarkGlow.AnchorPoint = CrosshairWatermark.AnchorPoint
+    WatermarkGlow.Visible = SystemConfig.CrosshairTextEnabled == true
+        and SystemConfig.CrosshairTextGlowEnabled == true
+    WatermarkGlowStroke.Color = currentColor
+    WatermarkGlowStroke.Thickness = 1.2
+    WatermarkGlowStroke.Transparency = 0.38
+    WatermarkGlowStroke.Enabled = SystemConfig.CrosshairTextEnabled == true
+        and SystemConfig.CrosshairTextGlowEnabled == true
+
+    local scatterX = CrosshairRng:NextNumber(-0.25, 0.25)
+    local scatterY = CrosshairRng:NextNumber(-0.35, 0.35)
+
+    for _, component in ipairs(CrosshairComponents) do
+        local centerOffset = CROSSHAIR_CFG.Gap + dynamicLength * 0.5
+        local posX = component.Dir.X * centerOffset
+        local posY = component.Dir.Y * centerOffset
+
+        local width = component.IsHorizontal and dynamicLength or CROSSHAIR_CFG.Thick
+        local height = component.IsHorizontal and CROSSHAIR_CFG.Thick or dynamicLength
+
+        local selectedMode = SystemConfig.CrosshairMode or "Default"
+        local acidDefaultMode = selectedMode == "Default"
+        local shardMode = selectedMode == "Shard"
+        component.Line.Visible = SystemConfig.CrosshairEnabled == true and selectedMode == "Dynamic"
+        component.Line.Size = UDim2.fromOffset(width, height)
+        component.Line.Position = UDim2.fromOffset(posX, posY)
+        component.Line.BackgroundColor3 = currentColor
+
+        component.Outline.Visible = SystemConfig.CrosshairEnabled == true
+            and SystemConfig.CrosshairOutlineEnabled == true and selectedMode == "Dynamic"
+        component.Outline.Size = UDim2.fromOffset(width + 2, height + 2)
+        component.Outline.Position = UDim2.fromOffset(posX, posY)
+
+        if acidDefaultMode then
+            local barIndex = table.find(CrosshairDirections, component.Dir)
+            local acidBar = barIndex and AcidDefaultLines[barIndex]
+            if acidBar then
+                local acidLength = 16 + (SystemConfig.CrosshairGlowEnabled == true and 1.5 or 0)
+                local acidOffset = 16 + amount * 8
+                acidBar.Visible = SystemConfig.CrosshairEnabled == true
+                acidBar.Size = component.IsHorizontal
+                    and UDim2.fromOffset(acidLength, 1.15)
+                    or UDim2.fromOffset(1.15, acidLength)
+                acidBar.Position = UDim2.fromOffset(
+                    component.Dir.X * acidOffset,
+                    component.Dir.Y * acidOffset
+                )
+                acidBar.BackgroundColor3 = currentColor
+
+                component.Outline.Visible = SystemConfig.CrosshairEnabled == true
+                    and SystemConfig.CrosshairOutlineEnabled == true
+                component.Outline.Size = component.IsHorizontal
+                    and UDim2.fromOffset(acidLength + 2, 3.15)
+                    or UDim2.fromOffset(3.15, acidLength + 2)
+                component.Outline.Position = UDim2.fromOffset(
+                    component.Dir.X * acidOffset,
+                    component.Dir.Y * acidOffset
+                )
+            end
+        else
+            local barIndex = table.find(CrosshairDirections, component.Dir)
+            local acidBar = barIndex and AcidDefaultLines[barIndex]
+            if acidBar then acidBar.Visible = false end
+        end
+
+        local shardThickness = 7
+        for stripIndex, strip in ipairs(component.ShardCore) do
+            local across = (stripIndex - 25) / 24
+            local taper = math.max(0.08, 1 - math.abs(across))
+            local stripLength = math.max(1, dynamicLength * taper)
+            strip.Visible = SystemConfig.CrosshairEnabled == true and shardMode
+            strip.BackgroundColor3 = currentColor
+            if component.IsHorizontal then
+                strip.Size = UDim2.fromOffset(stripLength, 1.15)
+                strip.Position = UDim2.fromOffset(posX, posY + across * (shardThickness / 2))
+            else
+                strip.Size = UDim2.fromOffset(1.15, stripLength)
+                strip.Position = UDim2.fromOffset(posX + across * (shardThickness / 2), posY)
+            end
+        end
+
+        for stripIndex, strip in ipairs(component.ShardOutline) do
+            local across = (stripIndex - 25) / 24
+            local taper = math.max(0.08, 1 - math.abs(across))
+            local stripLength = math.max(1, (dynamicLength + 2) * taper)
+            strip.Visible = SystemConfig.CrosshairEnabled == true
+                and SystemConfig.CrosshairOutlineEnabled == true and shardMode
+            if component.IsHorizontal then
+                strip.Size = UDim2.fromOffset(stripLength, 1.8)
+                strip.Position = UDim2.fromOffset(posX, posY + across * ((shardThickness + 2) / 2))
+            else
+                strip.Size = UDim2.fromOffset(1.8, stripLength)
+                strip.Position = UDim2.fromOffset(posX + across * ((shardThickness + 2) / 2), posY)
+            end
+        end
+
+        -- Reuse the loader's existing EazzxGlow frames for both standard
+        -- crosshair layouts. No replacement glow objects or extra layers.
+        local glowBaseWidth = width
+        local glowBaseHeight = height
+        local glowBaseX = posX
+        local glowBaseY = posY
+        local glowModeEnabled = selectedMode == "Dynamic"
+
+        if shardMode then
+            glowBaseWidth = component.IsHorizontal and dynamicLength or shardThickness
+            glowBaseHeight = component.IsHorizontal and shardThickness or dynamicLength
+            glowBaseX = posX
+            glowBaseY = posY
+            glowModeEnabled = true
+        end
+
+        if acidDefaultMode then
+            local acidLength = 16 + (SystemConfig.CrosshairGlowEnabled == true and 1.5 or 0)
+            local acidOffset = 16 + amount * 8
+            glowBaseWidth = component.IsHorizontal and acidLength or 1.15
+            glowBaseHeight = component.IsHorizontal and 1.15 or acidLength
+            glowBaseX = component.Dir.X * acidOffset
+            glowBaseY = component.Dir.Y * acidOffset
+            glowModeEnabled = true
+        end
+
+        for layerIndex, glow in ipairs(component.Glows) do
+            local spread = layerIndex * CROSSHAIR_CFG.GlowMult
+            local glowWidth = glowBaseWidth
+                + (component.IsHorizontal and (spread * 0.2) or spread)
+                + (component.IsHorizontal and scatterY or scatterX)
+            local glowHeight = glowBaseHeight
+                + (component.IsHorizontal and spread or (spread * 0.2))
+                + (component.IsHorizontal and scatterX or scatterY)
+
+            glow.Visible = SystemConfig.CrosshairEnabled == true
+                and SystemConfig.CrosshairGlowEnabled == true
+                and glowModeEnabled
+            glow.Size = UDim2.fromOffset(glowWidth, glowHeight)
+            glow.Position = UDim2.fromOffset(
+                glowBaseX + (component.IsHorizontal and (scatterY * 0.2) or scatterX),
+                glowBaseY + (component.IsHorizontal and scatterX or (scatterY * 0.2))
+            )
+            glow.BackgroundColor3 = currentColor
+        end
+    end
+
+end)
+
+-- Keep the crosshair GUI above the loader, including when CoreGui reparents it.
+RunService.RenderStepped:Connect(function()
+    if CrosshairGui and CrosshairGui.Parent and CrosshairGui.DisplayOrder ~= 2147483647 then
+        CrosshairGui.DisplayOrder = 2147483647
+    end
+end)
+
+-- ================= KILL / HIT SOUND ENGINE =================
+local function getAsset(url)
+    local ok, result = pcall(function()
+        if writefile and isfile and getcustomasset then
+            local fileName = "kill_sound_" .. tostring(#url % 100000) .. ".asset"
+            if not isfile(fileName) then
+                local data = game:HttpGet(url)
+                if data and #data > 80 then writefile(fileName, data) end
+            end
+            local asset = getcustomasset(fileName)
+            if asset and asset ~= "" then return asset end
+        end
+        return url
+    end)
+    return (ok and result) or url
+end
+
+local HIT_IDS = { "13110130082" }
+local KILL_IDS = { "15109829804", "16530229616", "16530229541", "16530229695" }
+local MC_HIT_URL = "https://66mods-assets.pages.dev/repos/InventivetalentDev/minecraft-assets/assets/minecraft/sounds/random/successful_hit.ogg"
+
+local function applySound(obj)
+    if not obj or not obj:IsA("Sound") then return end
+    local ok, value = pcall(function() return obj.SoundId end)
+    if not ok or type(value) ~= "string" then return end
+    local id = string.match(value, "%d+")
+    if not id then return end
+    if SystemConfig.HitSoundEnabled then
+        for _, hid in ipairs(HIT_IDS) do
+            if id == hid then
+                pcall(function() obj.SoundId = getAsset(MC_HIT_URL) end)
+                return
+            end
+        end
+    end
+    if SystemConfig.KillSoundEnabled then
+        for _, kid in ipairs(KILL_IDS) do
+            if id == kid then
+                local selectedIds = {}
+                for soundName, selected in pairs(SystemConfig.SelectedKillSounds or {}) do
+                    local savedId = SystemConfig.SavedKillSounds and SystemConfig.SavedKillSounds[soundName]
+                    if selected == true and type(savedId) == "string" and savedId:match("^%d+$") then
+                        table.insert(selectedIds, savedId)
+                    end
+                end
+                if #selectedIds > 0 then
+                    pcall(function()
+                        if ActiveKillSounds[obj] == nil then ActiveKillSounds[obj] = obj.Volume end
+                        local originalVolume = ActiveKillSounds[obj]
+                        obj.SoundId = "rbxassetid://" .. selectedIds[1]
+                        obj:SetAttribute("AcidPrimaryKillId", selectedIds[1])
+                        obj.Volume = math.clamp(originalVolume * (SystemConfig.KillSoundVolume / 50), 0, 10)
+                        if not obj:GetAttribute("AcidMultiKillConnected") then
+                            obj:SetAttribute("AcidMultiKillConnected", true)
+                            obj.Played:Connect(function()
+                                if not SystemConfig.KillSoundEnabled then return end
+                                local idsNow = {}
+                                for soundName, selected in pairs(SystemConfig.SelectedKillSounds or {}) do
+                                    local savedId = SystemConfig.SavedKillSounds and SystemConfig.SavedKillSounds[soundName]
+                                    if selected == true and type(savedId) == "string" and savedId:match("^%d+$") then table.insert(idsNow, savedId) end
+                                end
+                                local primaryId = tostring(obj:GetAttribute("AcidPrimaryKillId") or "")
+                                for _, extraId in ipairs(idsNow) do
+                                    if extraId ~= primaryId then
+                                    local extra = Instance.new("Sound")
+                                    extra.Name = "AcidMultiKillSound"
+                                    extra.SoundId = "rbxassetid://" .. extraId
+                                    extra.Volume = math.clamp(originalVolume * (SystemConfig.KillSoundVolume / 50), 0, 10)
+                                    extra.PlaybackSpeed = obj.PlaybackSpeed
+                                    extra.Parent = obj.Parent
+                                    extra:Play()
+                                    extra.Ended:Connect(function() extra:Destroy() end)
+                                    end
+                                end
+                            end)
+                        end
+                    end)
+                end
+                return
+            end
+        end
+    end
+end
+
+game.DescendantAdded:Connect(function(obj)
+    task.spawn(function()
+        for _, delayTime in ipairs({0, 0.5, 1.5, 3}) do
+            if delayTime > 0 then task.wait(delayTime) end
+            if not obj or not obj.Parent then return end
+            pcall(applySound, obj)
+        end
+    end)
+end)
+
+task.spawn(function()
+    task.wait(0.5)
+    for _, d in ipairs(game:GetDescendants()) do
+        task.spawn(function() pcall(applySound, d) end)
+    end
+end)
+
+-- Auto-load scripts on init
+task.defer(function()
+    task.wait(0.1)
+    RunAutoLoadScripts()
+end)
